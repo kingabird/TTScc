@@ -190,19 +190,11 @@ public final class TaskStore {
             return min(completedSegments + 1, max(totalSegments, completedSegments + 1))
         }
 
-        if segments.indices.contains(index) {
-            return min(index + 1, max(totalSegments, index + 1))
-        }
-
         return min(max(index, 0), max(totalSegments, index))
     }
 
     private func segmentPreview(for eventIndex: Int?) -> String {
         guard let eventIndex else { return currentSegmentPreview }
-
-        if segments.indices.contains(eventIndex) {
-            return segments[eventIndex].text
-        }
 
         let oneBasedIndex = eventIndex - 1
         if segments.indices.contains(oneBasedIndex) {
