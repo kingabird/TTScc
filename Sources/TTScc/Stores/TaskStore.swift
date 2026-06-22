@@ -1,6 +1,222 @@
 import Observation
+import Foundation
 
 @Observable
 public final class TaskStore {
-    public init() { }
+    public var sourceText: String
+    public var segments: [Segment]
+    public var splitSettings: SplitSettings
+    public var generationSettings: GenerationSettings
+    public var selectedStep: WizardStep
+    public var phase: GenerationPhase
+    public var completedSegments: Int
+    public var totalSegments: Int
+    public var currentSegmentPreview: String
+    public var logs: [String]
+    public var finalOutputPath: String?
+    public var errorMessage: String?
+
+    @ObservationIgnored private let runner: PythonJobRunner
+    @ObservationIgnored private let recentTaskStore: RecentTaskStore
+
+    public init(
+        runner: PythonJobRunner = PythonJobRunner(),
+        recentTaskStore: RecentTaskStore = RecentTaskStore()
+    ) {
+        self.sourceText = ""
+        self.segments = []
+        self.splitSettings = SplitSettings()
+        self.generationSettings = GenerationSettings()
+        self.selectedStep = .import
+        self.phase = .idle
+        self.completedSegments = 0
+        self.totalSegments = 0
+        self.currentSegmentPreview = ""
+        self.logs = []
+        self.finalOutputPath = nil
+        self.errorMessage = nil
+        self.runner = runner
+        self.recentTaskStore = recentTaskStore
+    }
+
+    public func splitSourceText() {
+        phase = .splitting
+        errorMessage = nil
+
+        do {
+            segments = try TextSplitter.split(
+                sourceText,
+                minCharacters: splitSettings.minCharacters,
+                maxCharacters: splitSettings.maxCharacters
+            )
+            selectedStep = .edit
+            phase = .idle
+            saveRecentTask()
+        } catch {
+            phase = .failed
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func addSegment(after segmentID: Segment.ID?) {
+        let newSegment = Segment(text: "")
+        if let segmentID, let index = segments.firstIndex(where: { $0.id == segmentID }) {
+            segments.insert(newSegment, at: segments.index(after: index))
+        } else {
+            segments.append(newSegment)
+        }
+        saveRecentTask()
+    }
+
+    public func deleteSegments(at offsets: IndexSet) {
+        segments.remove(atOffsets: offsets)
+        saveRecentTask()
+    }
+
+    public func startGeneration() {
+        errorMessage = nil
+        finalOutputPath = nil
+        let generationSegments = segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+        guard !generationSegments.isEmpty else {
+            failValidation("Add at least one non-empty segment before generating.")
+            return
+        }
+
+        guard !generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            failValidation("Choose a voice audio file before generating.")
+            return
+        }
+
+        guard !generationSettings.outputPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            failValidation("Choose an output path before generating.")
+            return
+        }
+
+        completedSegments = 0
+        totalSegments = generationSegments.count
+        currentSegmentPreview = generationSegments.first?.text ?? ""
+        phase = .generatingSegments
+        selectedStep = .generate
+        saveRecentTask()
+
+        do {
+            try runner.start(
+                segments: generationSegments,
+                splitSettings: splitSettings,
+                generationSettings: generationSettings
+            ) { [weak self] event in
+                self?.apply(event)
+            }
+        } catch {
+            phase = .failed
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func cancelGeneration() {
+        runner.cancel()
+        phase = .cancelled
+    }
+
+    public func apply(_ event: JobEvent) {
+        switch event.type {
+        case "job_started":
+            phase = .generatingSegments
+            completedSegments = 0
+            totalSegments = event.total ?? segments.count
+            currentSegmentPreview = segments.first?.text ?? ""
+        case "segment_completed":
+            if let total = event.total {
+                totalSegments = total
+            }
+            completedSegments = completedCount(from: event)
+            currentSegmentPreview = segmentPreview(for: event.index)
+        case "concat_started":
+            phase = .concatenating
+        case "job_completed":
+            phase = .completed
+            finalOutputPath = event.output
+            saveRecentTask()
+        case "job_failed":
+            phase = .failed
+            errorMessage = event.message
+        case "log":
+            appendLog(event.message)
+        default:
+            break
+        }
+    }
+
+    public func saveRecentTask() {
+        let snapshot = RecentTaskSnapshot(
+            sourceText: sourceText,
+            segments: segments,
+            splitSettings: splitSettings,
+            generationSettings: generationSettings,
+            selectedStep: selectedStep,
+            phase: phase
+        )
+
+        do {
+            try recentTaskStore.save(snapshot)
+        } catch {
+            appendLog("Failed to save recent task: \(error.localizedDescription)")
+        }
+    }
+
+    public func restoreRecentTask() {
+        do {
+            guard let snapshot = try recentTaskStore.load() else { return }
+            sourceText = snapshot.sourceText
+            segments = snapshot.segments
+            splitSettings = snapshot.splitSettings
+            generationSettings = snapshot.generationSettings
+            selectedStep = snapshot.selectedStep
+            phase = snapshot.phase
+        } catch {
+            phase = .failed
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func failValidation(_ message: String) {
+        phase = .failed
+        errorMessage = message
+    }
+
+    private func completedCount(from event: JobEvent) -> Int {
+        guard let index = event.index else {
+            return min(completedSegments + 1, max(totalSegments, completedSegments + 1))
+        }
+
+        if segments.indices.contains(index) {
+            return min(index + 1, max(totalSegments, index + 1))
+        }
+
+        return min(max(index, 0), max(totalSegments, index))
+    }
+
+    private func segmentPreview(for eventIndex: Int?) -> String {
+        guard let eventIndex else { return currentSegmentPreview }
+
+        if segments.indices.contains(eventIndex) {
+            return segments[eventIndex].text
+        }
+
+        let oneBasedIndex = eventIndex - 1
+        if segments.indices.contains(oneBasedIndex) {
+            return segments[oneBasedIndex].text
+        }
+
+        return currentSegmentPreview
+    }
+
+    private func appendLog(_ message: String?) {
+        guard let message, !message.isEmpty else { return }
+        logs.append(message)
+        if logs.count > 500 {
+            logs.removeFirst(logs.count - 500)
+        }
+    }
 }

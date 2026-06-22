@@ -1,0 +1,89 @@
+import XCTest
+@testable import TTScc
+
+final class PythonJobRunnerTests: XCTestCase {
+    func testPayloadMapsSettingsToBackendKeys() {
+        let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
+        let splitSettings = SplitSettings(minCharacters: 1, maxCharacters: 100, silenceMilliseconds: 375)
+        var generationSettings = GenerationSettings()
+        generationSettings.voicePath = "/tmp/voice.wav"
+        generationSettings.outputPath = "/tmp/output.wav"
+        generationSettings.modelDirectory = "/tmp/model"
+        generationSettings.device = "cpu"
+        generationSettings.temperature = 0.8
+        generationSettings.topP = 0.9
+        generationSettings.topK = 40
+        generationSettings.numBeams = 3
+        generationSettings.repetitionPenalty = 1.2
+        generationSettings.lengthPenalty = 0.7
+        generationSettings.maxMelTokens = 512
+
+        let payload = PythonJobPayload.make(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: splitSettings,
+            generationSettings: generationSettings,
+            workDirectory: workDirectory
+        )
+
+        XCTAssertEqual(payload["python"] as? String, AppPaths.indexTTSPython.path)
+        XCTAssertEqual(payload["index_root"] as? String, AppPaths.indexTTSRoot.path)
+        XCTAssertEqual(payload["segments"] as? [String], ["第一段。"])
+        XCTAssertEqual(payload["voice"] as? String, "/tmp/voice.wav")
+        XCTAssertEqual(payload["output"] as? String, "/tmp/output.wav")
+        XCTAssertEqual(payload["work_dir"] as? String, workDirectory.path)
+        XCTAssertEqual(payload["model_dir"] as? String, "/tmp/model")
+        XCTAssertEqual(payload["device"] as? String, "cpu")
+        XCTAssertEqual(payload["silence_ms"] as? Int, 375)
+
+        let generation = payload["generation"] as? [String: Any]
+        XCTAssertEqual(generation?["temperature"] as? Double, 0.8)
+        XCTAssertEqual(generation?["top_p"] as? Double, 0.9)
+        XCTAssertEqual(generation?["top_k"] as? Int, 40)
+        XCTAssertEqual(generation?["num_beams"] as? Int, 3)
+        XCTAssertEqual(generation?["repetition_penalty"] as? Double, 1.2)
+        XCTAssertEqual(generation?["length_penalty"] as? Double, 0.7)
+        XCTAssertEqual(generation?["max_mel_tokens"] as? Int, 512)
+    }
+
+    func testPayloadOmitsNilGenerationParametersAndIncludesEmotionFields() {
+        let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
+        let splitSettings = SplitSettings()
+        var generationSettings = GenerationSettings()
+        generationSettings.voicePath = "/tmp/voice.wav"
+        generationSettings.outputPath = "/tmp/output.wav"
+        generationSettings.topP = 0.95
+        generationSettings.emotionAudio = "/tmp/emotion.wav"
+        generationSettings.emotionText = "calm"
+        generationSettings.emotionVector = "[0.1,0.2]"
+        generationSettings.emotionWeight = 0.6
+
+        let payload = PythonJobPayload.make(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: splitSettings,
+            generationSettings: generationSettings,
+            workDirectory: workDirectory
+        )
+
+        let generation = payload["generation"] as? [String: Any]
+        XCTAssertEqual(generation?["top_p"] as? Double, 0.95)
+        XCTAssertNil(generation?["temperature"])
+        XCTAssertNil(generation?["top_k"])
+        XCTAssertNil(generation?["num_beams"])
+        XCTAssertNil(generation?["repetition_penalty"])
+        XCTAssertNil(generation?["length_penalty"])
+        XCTAssertNil(generation?["max_mel_tokens"])
+        XCTAssertEqual(payload["emotion_audio"] as? String, "/tmp/emotion.wav")
+        XCTAssertEqual(payload["emotion_text"] as? String, "calm")
+        XCTAssertEqual(payload["emotion_vector"] as? String, "[0.1,0.2]")
+        XCTAssertEqual(payload["emotion_weight"] as? Double, 0.6)
+    }
+
+    func testParserDecodesJsonEventsAndIgnoresProgressLines() {
+        let parsed = JobEventParser.parseLine(#"{"type":"segment_completed","index":1,"total":1}"#)
+
+        XCTAssertEqual(parsed?.type, "segment_completed")
+        XCTAssertEqual(parsed?.index, 1)
+        XCTAssertEqual(parsed?.total, 1)
+        XCTAssertNil(JobEventParser.parseLine("100%|████| 25/25"))
+    }
+}
