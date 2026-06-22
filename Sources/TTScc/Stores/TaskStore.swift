@@ -77,6 +77,12 @@ public final class TaskStore {
         saveRecentTask()
     }
 
+    public func updateSegment(_ segmentID: Segment.ID, text: String) {
+        guard let index = segments.firstIndex(where: { $0.id == segmentID }) else { return }
+        segments[index].text = text
+        saveRecentTask()
+    }
+
     public func startGeneration() {
         errorMessage = nil
         finalOutputPath = nil
