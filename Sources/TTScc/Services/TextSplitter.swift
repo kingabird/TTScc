@@ -42,9 +42,28 @@ public enum TextSplitter {
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
             .components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map { collapseAsciiWhitespaceRuns(in: $0).trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined()
+    }
+
+    private static func collapseAsciiWhitespaceRuns(in line: String) -> String {
+        var collapsed = ""
+        var isInWhitespaceRun = false
+
+        for character in line {
+            if character == " " || character == "\t" || character == "\u{000C}" || character == "\u{000B}" {
+                if !isInWhitespaceRun {
+                    collapsed.append(" ")
+                    isInWhitespaceRun = true
+                }
+            } else {
+                collapsed.append(character)
+                isInWhitespaceRun = false
+            }
+        }
+
+        return collapsed
     }
 
     private static func sentenceUnits(from text: String) -> [String] {
