@@ -19,6 +19,7 @@ public final class TaskStore {
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let recentTaskStore: RecentTaskStore
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
+    @ObservationIgnored private var activeGenerationID: UUID?
     @ObservationIgnored private var isIgnoringGenerationEvents = false
 
     public init(
@@ -101,6 +102,8 @@ public final class TaskStore {
         totalSegments = generationSegments.count
         currentSegmentPreview = generationSegments.first?.text ?? ""
         activeGenerationSegments = generationSegments
+        let generationID = UUID()
+        activeGenerationID = generationID
         isIgnoringGenerationEvents = false
         phase = .generatingSegments
         selectedStep = .generate
@@ -113,11 +116,14 @@ public final class TaskStore {
                 generationSettings: generationSettings,
                 workDirectory: nil
             ) { [weak self] event in
-                self?.apply(event)
+                self?.apply(event, generationID: generationID)
             }
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
+            activeGenerationSegments = nil
+            activeGenerationID = nil
+            saveRecentTask()
         }
     }
 
@@ -125,11 +131,20 @@ public final class TaskStore {
         runner.cancel()
         phase = .cancelled
         activeGenerationSegments = nil
+        activeGenerationID = nil
         isIgnoringGenerationEvents = true
         saveRecentTask()
     }
 
     public func apply(_ event: JobEvent) {
+        apply(event, generationID: nil)
+    }
+
+    private func apply(_ event: JobEvent, generationID: UUID?) {
+        if let generationID, generationID != activeGenerationID {
+            return
+        }
+
         guard !isIgnoringGenerationEvents else { return }
 
         switch event.type {
@@ -151,11 +166,13 @@ public final class TaskStore {
             phase = .completed
             finalOutputPath = event.output
             activeGenerationSegments = nil
+            activeGenerationID = nil
             saveRecentTask()
         case "job_failed":
             phase = .failed
             errorMessage = event.message
             activeGenerationSegments = nil
+            activeGenerationID = nil
             saveRecentTask()
         case "log":
             appendLog(event.message)
@@ -191,11 +208,13 @@ public final class TaskStore {
             selectedStep = snapshot.selectedStep
             phase = normalizedRestoredPhase(snapshot.phase)
             activeGenerationSegments = nil
+            activeGenerationID = nil
             isIgnoringGenerationEvents = false
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
             activeGenerationSegments = nil
+            activeGenerationID = nil
             isIgnoringGenerationEvents = false
         }
     }

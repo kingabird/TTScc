@@ -87,6 +87,89 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertTrue(failureMessage?.contains("exit code 7") == true)
     }
 
+    func testRunnerPreservesBackendFailureEventEmittedAtProcessExit() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let scriptURL = directory.appendingPathComponent("backend-failure.sh")
+        let script = """
+        #!/bin/sh
+        printf '{"type":"job_failed","message":"specific backend failure"}\\n'
+        exit 1
+        """
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let runner = PythonJobRunner(
+            commandConfiguration: .init(
+                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                arguments: { _ in [scriptURL.path] },
+                currentDirectoryURL: directory
+            )
+        )
+        let expectation = expectation(description: "backend job_failed is delivered")
+        var failureMessages: [String] = []
+        var settings = GenerationSettings()
+        settings.voicePath = "/tmp/voice.wav"
+        settings.outputPath = "/tmp/output.wav"
+
+        try runner.start(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: SplitSettings(),
+            generationSettings: settings,
+            workDirectory: directory.appendingPathComponent("job", isDirectory: true)
+        ) { event in
+            if event.type == "job_failed", let message = event.message {
+                failureMessages.append(message)
+                expectation.fulfill()
+            }
+        }
+
+        wait(for: [expectation], timeout: 2)
+        XCTAssertEqual(failureMessages, ["specific backend failure"])
+    }
+
+    func testMalformedJsonLineIsReportedAsParseFailureLog() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let scriptURL = directory.appendingPathComponent("malformed-json.sh")
+        let script = """
+        #!/bin/sh
+        echo '{"type":"job_started","total":'
+        """
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let runner = PythonJobRunner(
+            commandConfiguration: .init(
+                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                arguments: { _ in [scriptURL.path] },
+                currentDirectoryURL: directory
+            )
+        )
+        let expectation = expectation(description: "malformed JSON is reported")
+        var logMessage: String?
+        var settings = GenerationSettings()
+        settings.voicePath = "/tmp/voice.wav"
+        settings.outputPath = "/tmp/output.wav"
+
+        try runner.start(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: SplitSettings(),
+            generationSettings: settings,
+            workDirectory: directory.appendingPathComponent("job", isDirectory: true)
+        ) { event in
+            if event.type == "log", event.message?.contains("Failed to decode backend event") == true {
+                logMessage = event.message
+                expectation.fulfill()
+            }
+        }
+
+        wait(for: [expectation], timeout: 2)
+        XCTAssertTrue(logMessage?.contains("job_started") == true)
+    }
+
     func testCancelKeepsRunnerBusyUntilProcessTerminates() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

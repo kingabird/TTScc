@@ -156,10 +156,14 @@ public final class PythonJobRunner: PythonJobRunning {
             self?.processOutput(data, jobID: jobID, onEvent: onEvent)
         }
 
-        process.terminationHandler = { [weak self, weak pipe] _ in
-            pipe?.fileHandleForReading.readabilityHandler = nil
+        process.terminationHandler = { [weak self, weak pipe] terminatedProcess in
+            let readHandle = pipe?.fileHandleForReading
+            readHandle?.readabilityHandler = nil
+            if let remainingData = readHandle?.readDataToEndOfFile(), !remainingData.isEmpty {
+                self?.processOutput(remainingData, jobID: jobID, onEvent: onEvent)
+            }
             self?.flushOutput(jobID: jobID, onEvent: onEvent)
-            self?.emitTerminationFailureIfNeeded(process: process, jobID: jobID, onEvent: onEvent)
+            self?.emitTerminationFailureIfNeeded(process: terminatedProcess, jobID: jobID, onEvent: onEvent)
             self?.clearActiveProcess(jobID: jobID)
         }
 
@@ -273,12 +277,16 @@ public final class PythonJobRunner: PythonJobRunning {
             return nil
         }
 
-        if let event = JobEventParser.parseLine(line) {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let event = JobEventParser.parseLine(trimmed) {
             return event
         }
 
-        guard !line.isEmpty else { return nil }
-        return JobEvent(type: "log", message: line)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.first == "{" {
+            return JobEvent(type: "log", message: "Failed to decode backend event: \(trimmed)")
+        }
+        return JobEvent(type: "log", message: trimmed)
     }
 
     private func markTerminalEvents(_ events: [JobEvent]) {

@@ -2,6 +2,40 @@ import XCTest
 @testable import TTScc
 
 final class TaskStoreTests: XCTestCase {
+    @MainActor
+    func testQueuedEventFromCancelledGenerationDoesNotApplyToNextGeneration() {
+        let runner = FakePythonJobRunner()
+        let store = TaskStore(runner: runner)
+        store.segments = [Segment(text: "第一段。")]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.generationSettings.outputPath = "/tmp/output.wav"
+
+        store.startGeneration()
+        let firstHandler = runner.eventHandlers[0]
+        store.cancelGeneration()
+        store.startGeneration()
+
+        firstHandler(JobEvent(type: "job_completed", output: "/tmp/stale.wav"))
+
+        XCTAssertEqual(store.phase, .generatingSegments)
+        XCTAssertNil(store.finalOutputPath)
+    }
+
+    func testSynchronousRunnerStartFailureSavesRecentFailedState() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let store = TaskStore(runner: ThrowingPythonJobRunner(), recentTaskStore: recentTaskStore)
+        store.sourceText = "正文"
+        store.segments = [Segment(text: "第一段。")]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.generationSettings.outputPath = "/tmp/output.wav"
+
+        store.startGeneration()
+
+        let snapshot = try XCTUnwrap(recentTaskStore.load())
+        XCTAssertEqual(store.phase, .failed)
+        XCTAssertEqual(snapshot.phase, .failed)
+    }
+
     func testJobFailedEventSavesRecentFailedState() throws {
         let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
         let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
@@ -142,6 +176,7 @@ final class TaskStoreTests: XCTestCase {
 
 private final class FakePythonJobRunner: PythonJobRunning {
     private(set) var startedSegments: [Segment] = []
+    private(set) var eventHandlers: [@MainActor (JobEvent) -> Void] = []
 
     func start(
         segments: [Segment],
@@ -151,8 +186,23 @@ private final class FakePythonJobRunner: PythonJobRunning {
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
         startedSegments = segments
+        eventHandlers.append(onEvent)
         return FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    func cancel() { }
+}
+
+private final class ThrowingPythonJobRunner: PythonJobRunning {
+    func start(
+        segments: [Segment],
+        splitSettings: SplitSettings,
+        generationSettings: GenerationSettings,
+        workDirectory suppliedWorkDirectory: URL?,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL {
+        throw PythonJobRunnerError.alreadyRunning
     }
 
     func cancel() { }
