@@ -1,3 +1,5 @@
+import argparse
+import importlib.util
 import json
 import os
 import subprocess
@@ -5,19 +7,21 @@ import sys
 from pathlib import Path
 
 
+def load_backend_module():
+    repo_root = Path(__file__).resolve().parents[1]
+    backend_path = repo_root / "backend" / "ttscc_backend.py"
+    spec = importlib.util.spec_from_file_location("ttscc_backend", backend_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def read_jsonl(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
-    repo_root = Path(__file__).resolve().parents[1]
-    backend = repo_root / "backend" / "ttscc_backend.py"
-    fake_index = tmp_path / "fake_index.py"
-    work_dir = tmp_path / "work"
-    output = tmp_path / "final.wav"
-    payload_path = tmp_path / "payload.json"
-
-    fake_index.write_text(
+def write_fake_index(path):
+    path.write_text(
         """#!/usr/bin/env python3
 import argparse
 from pathlib import Path
@@ -61,7 +65,42 @@ elif args.command == "concat":
 """,
         encoding="utf-8",
     )
-    fake_index.chmod(0o755)
+    path.chmod(0o755)
+
+
+def run_backend(backend, payload_path, fake_index=None):
+    command = [sys.executable, str(backend), "--payload", str(payload_path)]
+    if fake_index is not None:
+        command.extend(["--index-command", str(fake_index)])
+
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        check=False,
+    )
+
+
+def test_index_command_uses_python_payload_key():
+    backend = load_backend_module()
+    args = argparse.Namespace(index_command=None)
+
+    command = backend.index_command(args, {"python": "/custom/python"})
+
+    assert command == ["/custom/python", "-m", "indextts.cli_v2"]
+
+
+def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    output = tmp_path / "final.wav"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
 
     payload = {
         "segments": ["你好，世界。", "第二段中文。"],
@@ -75,21 +114,7 @@ elif args.command == "concat":
     }
     payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(backend),
-            "--payload",
-            str(payload_path),
-            "--index-command",
-            str(fake_index),
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-        check=False,
-    )
+    result = run_backend(backend, payload_path, fake_index)
 
     assert result.returncode == 0, result.stderr + result.stdout
 
@@ -104,7 +129,7 @@ elif args.command == "concat":
     assert progress_events[2]["type"] == "segment_completed"
     assert progress_events[2]["index"] == 2
     assert progress_events[2]["total"] == 2
-    assert progress_events[3]["type"] == "concat_started"
+    assert progress_events[3] == {"type": "concat_started", "total": 2}
     assert progress_events[-1] == {"type": "job_completed", "output": str(output)}
 
     batch_rows = read_jsonl(work_dir / "batch.jsonl")
@@ -118,3 +143,53 @@ elif args.command == "concat":
         {"audio": str(work_dir / "segments" / "segment-0001.wav"), "silence_after_ms": 400},
         {"audio": str(work_dir / "segments" / "segment-0002.wav"), "silence_after_ms": 400},
     ]
+
+
+def test_missing_silence_ms_defaults_concat_rows_to_250(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+    write_fake_index(fake_index)
+
+    payload = {
+        "segments": ["默认静音。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_jsonl(work_dir / "concat.jsonl") == [
+        {"audio": str(work_dir / "segments" / "segment-0001.wav"), "silence_after_ms": 250},
+    ]
+
+
+def test_job_failed_event_uses_message_field(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    payload_path = tmp_path / "payload.json"
+    payload = {
+        "segments": ["", "   "],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(tmp_path / "work"),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path)
+
+    assert result.returncode == 1
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert events[-1]["type"] == "job_failed"
+    assert "message" in events[-1]
+    assert "error" not in events[-1]
+    assert "non-empty segment" in events[-1]["message"]

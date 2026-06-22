@@ -48,7 +48,7 @@ def generation_args(payload):
 def index_command(args, payload):
     if args.index_command:
         return [args.index_command]
-    python_path = Path(payload.get("python_path") or DEFAULT_PYTHON)
+    python_path = Path(payload.get("python") or DEFAULT_PYTHON)
     return [str(python_path), "-m", "indextts.cli_v2"]
 
 
@@ -126,7 +126,7 @@ def run_job(args):
     output = Path(payload["output"])
     model_dir = Path(payload["model_dir"])
     device = payload["device"]
-    silence_ms = payload.get("silence_ms", 0)
+    silence_ms = payload.get("silence_ms", 250)
     command_base = index_command(args, payload)
     command_cwd = None if args.index_command else Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)
 
@@ -178,7 +178,7 @@ def run_job(args):
     ]
     write_jsonl(concat_file, concat_rows)
 
-    emit({"type": "concat_started"})
+    emit({"type": "concat_started", "total": len(segments)})
     concat_command = [
         *command_base,
         "concat",
@@ -203,7 +203,7 @@ def main(argv=None):
     try:
         run_job(args)
     except Exception as exc:
-        emit({"type": "job_failed", "error": str(exc)})
+        emit({"type": "job_failed", "message": str(exc)})
         return 1
     return 0
 
