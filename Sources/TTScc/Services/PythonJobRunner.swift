@@ -99,6 +99,8 @@ public final class PythonJobRunner: PythonJobRunning {
     private var activeProcess: Process?
     private var activeJobID: UUID?
     private var outputBuffer = Data()
+    private var activeDidEmitTerminalEvent = false
+    private var activeCancelRequested = false
 
     public init() {
         self.commandConfiguration = CommandConfiguration()
@@ -157,6 +159,7 @@ public final class PythonJobRunner: PythonJobRunning {
         process.terminationHandler = { [weak self, weak pipe] _ in
             pipe?.fileHandleForReading.readabilityHandler = nil
             self?.flushOutput(jobID: jobID, onEvent: onEvent)
+            self?.emitTerminationFailureIfNeeded(process: process, jobID: jobID, onEvent: onEvent)
             self?.clearActiveProcess(jobID: jobID)
         }
 
@@ -169,6 +172,8 @@ public final class PythonJobRunner: PythonJobRunning {
         activeProcess = process
         activeJobID = jobID
         outputBuffer = Data()
+        activeDidEmitTerminalEvent = false
+        activeCancelRequested = false
         stateLock.unlock()
 
         do {
@@ -182,9 +187,13 @@ public final class PythonJobRunner: PythonJobRunning {
     }
 
     public func cancel() {
-        stateLock.lock()
-        let process = activeProcess?.isRunning == true ? activeProcess : nil
-        stateLock.unlock()
+        let process = stateLock.withLock {
+            let process = activeProcess?.isRunning == true ? activeProcess : nil
+            if process != nil {
+                activeCancelRequested = true
+            }
+            return process
+        }
 
         guard let process else { return }
         process.terminate()
@@ -194,7 +203,9 @@ public final class PythonJobRunner: PythonJobRunning {
         let events = stateLock.withLock {
             guard activeJobID == jobID else { return [JobEvent]() }
             outputBuffer.append(data)
-            return extractCompleteLineEvents()
+            let events = extractCompleteLineEvents()
+            markTerminalEvents(events)
+            return events
         }
         emit(events, onEvent: onEvent)
     }
@@ -205,9 +216,33 @@ public final class PythonJobRunner: PythonJobRunning {
             guard !outputBuffer.isEmpty else { return [JobEvent]() }
             let event = event(from: outputBuffer)
             outputBuffer.removeAll()
-            return event.map { [$0] } ?? []
+            let events = event.map { [$0] } ?? []
+            markTerminalEvents(events)
+            return events
         }
         emit(events, onEvent: onEvent)
+    }
+
+    private func emitTerminationFailureIfNeeded(
+        process: Process,
+        jobID: UUID,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) {
+        let event = stateLock.withLock {
+            guard activeJobID == jobID else { return nil as JobEvent? }
+            guard process.terminationStatus != 0 else { return nil }
+            guard !activeCancelRequested else { return nil }
+            guard !activeDidEmitTerminalEvent else { return nil }
+            activeDidEmitTerminalEvent = true
+            return JobEvent(
+                type: "job_failed",
+                message: "Backend exited with exit code \(process.terminationStatus)."
+            )
+        }
+
+        if let event {
+            emit([event], onEvent: onEvent)
+        }
     }
 
     private func clearActiveProcess(jobID: UUID) {
@@ -216,6 +251,8 @@ public final class PythonJobRunner: PythonJobRunning {
             activeProcess = nil
             activeJobID = nil
             outputBuffer.removeAll()
+            activeDidEmitTerminalEvent = false
+            activeCancelRequested = false
         }
     }
 
@@ -232,13 +269,22 @@ public final class PythonJobRunner: PythonJobRunning {
     }
 
     private func event(from data: Data) -> JobEvent? {
-        guard let line = String(data: data, encoding: .utf8),
-              let event = JobEventParser.parseLine(line)
-        else {
+        guard let line = String(data: data, encoding: .utf8) else {
             return nil
         }
 
-        return event
+        if let event = JobEventParser.parseLine(line) {
+            return event
+        }
+
+        guard !line.isEmpty else { return nil }
+        return JobEvent(type: "log", message: line)
+    }
+
+    private func markTerminalEvents(_ events: [JobEvent]) {
+        if events.contains(where: { $0.type == "job_completed" || $0.type == "job_failed" }) {
+            activeDidEmitTerminalEvent = true
+        }
     }
 
     private func emit(_ events: [JobEvent], onEvent: @escaping @MainActor (JobEvent) -> Void) {

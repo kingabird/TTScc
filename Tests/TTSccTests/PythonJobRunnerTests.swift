@@ -2,6 +2,91 @@ import XCTest
 @testable import TTScc
 
 final class PythonJobRunnerTests: XCTestCase {
+    func testRunnerConvertsPlainProcessOutputToLogEvents() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let scriptURL = directory.appendingPathComponent("plain-output.sh")
+        let script = """
+        #!/bin/sh
+        echo "plain stdout"
+        echo "plain stderr" >&2
+        """
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let runner = PythonJobRunner(
+            commandConfiguration: .init(
+                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                arguments: { _ in [scriptURL.path] },
+                currentDirectoryURL: directory
+            )
+        )
+        let expectation = expectation(description: "plain output is delivered as log events")
+        expectation.expectedFulfillmentCount = 2
+        var logMessages: [String] = []
+        var settings = GenerationSettings()
+        settings.voicePath = "/tmp/voice.wav"
+        settings.outputPath = "/tmp/output.wav"
+
+        try runner.start(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: SplitSettings(),
+            generationSettings: settings,
+            workDirectory: directory.appendingPathComponent("job", isDirectory: true)
+        ) { event in
+            if event.type == "log", let message = event.message {
+                logMessages.append(message)
+                expectation.fulfill()
+            }
+        }
+
+        wait(for: [expectation], timeout: 2)
+        XCTAssertEqual(Set(logMessages), ["plain stdout", "plain stderr"])
+    }
+
+    func testRunnerSynthesizesFailureWhenProcessExitsNonZeroWithoutFailureEvent() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let scriptURL = directory.appendingPathComponent("fail-without-event.sh")
+        let script = """
+        #!/bin/sh
+        echo "backend crashed" >&2
+        exit 7
+        """
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let runner = PythonJobRunner(
+            commandConfiguration: .init(
+                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                arguments: { _ in [scriptURL.path] },
+                currentDirectoryURL: directory
+            )
+        )
+        let expectation = expectation(description: "non-zero exit emits job_failed")
+        var failureMessage: String?
+        var settings = GenerationSettings()
+        settings.voicePath = "/tmp/voice.wav"
+        settings.outputPath = "/tmp/output.wav"
+
+        try runner.start(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: SplitSettings(),
+            generationSettings: settings,
+            workDirectory: directory.appendingPathComponent("job", isDirectory: true)
+        ) { event in
+            if event.type == "job_failed" {
+                failureMessage = event.message
+                expectation.fulfill()
+            }
+        }
+
+        wait(for: [expectation], timeout: 2)
+        XCTAssertTrue(failureMessage?.contains("exit code 7") == true)
+    }
+
     func testCancelKeepsRunnerBusyUntilProcessTerminates() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

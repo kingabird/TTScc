@@ -126,6 +126,7 @@ public final class TaskStore {
         phase = .cancelled
         activeGenerationSegments = nil
         isIgnoringGenerationEvents = true
+        saveRecentTask()
     }
 
     public func apply(_ event: JobEvent) {
@@ -155,6 +156,7 @@ public final class TaskStore {
             phase = .failed
             errorMessage = event.message
             activeGenerationSegments = nil
+            saveRecentTask()
         case "log":
             appendLog(event.message)
         default:

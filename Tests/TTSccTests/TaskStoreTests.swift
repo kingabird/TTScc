@@ -2,6 +2,32 @@ import XCTest
 @testable import TTScc
 
 final class TaskStoreTests: XCTestCase {
+    func testJobFailedEventSavesRecentFailedState() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+        store.sourceText = "正文"
+        store.segments = [Segment(text: "第一段。")]
+
+        store.apply(JobEvent(type: "job_failed", message: "backend failed"))
+
+        let snapshot = try XCTUnwrap(recentTaskStore.load())
+        XCTAssertEqual(snapshot.phase, .failed)
+    }
+
+    func testCancelGenerationSavesRecentCancelledState() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+        store.segments = [Segment(text: "第一段。")]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.generationSettings.outputPath = "/tmp/output.wav"
+
+        store.startGeneration()
+        store.cancelGeneration()
+
+        let snapshot = try XCTUnwrap(recentTaskStore.load())
+        XCTAssertEqual(snapshot.phase, .cancelled)
+    }
+
     func testGenerationEventsAfterCancelDoNotChangeCancelledState() {
         let runner = FakePythonJobRunner()
         let store = TaskStore(runner: runner)
