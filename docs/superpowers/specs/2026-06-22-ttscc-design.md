@@ -37,11 +37,12 @@ The import page supports:
 - Dragging in a UTF-8 text or Markdown file.
 - Pasting text directly into the app.
 - Choosing split settings:
-  - minimum characters per segment
-  - maximum characters per segment
+  - minimum characters per segment, default `1`
+  - maximum characters per segment, default `100`
   - silence after each segment in milliseconds
 
 On Start, the app splits the text into editable segment rows. Splitting must not require voice audio, model files, or generation parameters.
+The minimum and maximum segment character counts are user-editable parameters, with `1-100` as the default range.
 
 ## Segment Editor Step
 
