@@ -156,10 +156,12 @@ def run_job(args):
         *generation_args(payload),
     ]
     completed = 0
+    generated_audio_paths = []
     for raw_line in run_and_stream(batch_command, command_cwd):
         match = GENERATED_RE.match(raw_line)
         if match:
             completed += 1
+            generated_audio_paths.append(match.group(1))
             emit(
                 {
                     "type": "segment_completed",
@@ -169,12 +171,15 @@ def run_job(args):
                 }
             )
 
+    if completed != len(segments):
+        raise RuntimeError(f"Expected {len(segments)} generated segments, got {completed}")
+
     concat_rows = [
         {
-            "audio": str(segments_dir / f"segment-{index:04d}.wav"),
+            "audio": audio_path,
             "silence_after_ms": silence_ms,
         }
-        for index in range(1, len(segments) + 1)
+        for audio_path in generated_audio_paths
     ]
     write_jsonl(concat_file, concat_rows)
 

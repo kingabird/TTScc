@@ -20,12 +20,18 @@ def read_jsonl(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def write_fake_index(path):
+def write_fake_index(path, generated_names=None, skip_generated_indexes=None):
+    names_literal = repr(generated_names)
+    skipped_literal = repr(skip_generated_indexes or [])
     path.write_text(
-        """#!/usr/bin/env python3
+        f"""#!/usr/bin/env python3
 import argparse
+import json
+import sys
 from pathlib import Path
 
+GENERATED_NAMES = {names_literal}
+SKIP_GENERATED_INDEXES = set({skipped_literal})
 
 parser = argparse.ArgumentParser()
 subparsers = parser.add_subparsers(dest="command", required=True)
@@ -54,14 +60,28 @@ if args.command == "batch":
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     for index, _line in enumerate(lines, start=1):
-        segment = output_dir / f"segment-{index:04d}.wav"
+        if GENERATED_NAMES is None:
+            name = f"segment-{{index:04d}}.wav"
+        else:
+            name = GENERATED_NAMES[index - 1]
+        segment = output_dir / name
         segment.write_bytes(b"fake wav")
-        print(f"Generated: {segment}")
+        if index not in SKIP_GENERATED_INDEXES:
+            print(f"Generated: {{segment}}")
 elif args.command == "concat":
+    rows = [
+        json.loads(line)
+        for line in Path(args.concat_file).read_text(encoding="utf-8").splitlines()
+    ]
+    for row in rows:
+        audio = Path(row["audio"])
+        if not audio.exists():
+            print(f"missing audio: {{audio}}", file=sys.stderr)
+            sys.exit(7)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(b"final wav")
-    print(f"Generated: {output}")
+    print(f"Generated: {{output}}")
 """,
         encoding="utf-8",
     )
@@ -169,6 +189,59 @@ def test_missing_silence_ms_defaults_concat_rows_to_250(tmp_path):
     assert read_jsonl(work_dir / "concat.jsonl") == [
         {"audio": str(work_dir / "segments" / "segment-0001.wav"), "silence_after_ms": 250},
     ]
+
+
+def test_concat_manifest_uses_generated_audio_paths(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+    write_fake_index(fake_index, generated_names=["actual-0001.wav"])
+
+    payload = {
+        "segments": ["非标准文件名。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_jsonl(work_dir / "concat.jsonl") == [
+        {"audio": str(work_dir / "segments" / "actual-0001.wav"), "silence_after_ms": 250},
+    ]
+
+
+def test_missing_generated_segment_fails_before_concat(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    payload_path = tmp_path / "payload.json"
+    write_fake_index(fake_index, skip_generated_indexes=[2])
+
+    payload = {
+        "segments": ["第一段。", "第二段。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(tmp_path / "work"),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 1
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert not any(event["type"] == "concat_started" for event in progress_events)
+    assert progress_events[-1]["type"] == "job_failed"
+    assert progress_events[-1]["message"] == "Expected 2 generated segments, got 1"
 
 
 def test_job_failed_event_uses_message_field(tmp_path):
