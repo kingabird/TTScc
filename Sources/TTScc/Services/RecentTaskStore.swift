@@ -26,7 +26,7 @@ public struct RecentTaskSnapshot: Codable, Equatable {
 }
 
 public struct RecentTaskStore {
-    public var fileURL: URL
+    public let fileURL: URL
 
     public init() {
         self.init(fileURL: AppPaths.recentTaskFile)
