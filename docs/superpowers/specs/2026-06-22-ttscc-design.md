@@ -2,6 +2,12 @@
 
 Date: 2026-06-22
 
+## Documentation Language
+
+Project planning documents should be produced in both English and Chinese. This
+file is the English design spec. The matching Chinese spec is
+`2026-06-22-ttscc-design.zh.md`.
+
 ## Goal
 
 Build `TTScc`, a local-only macOS app for turning long text into speech through the existing IndexTTS installation.
