@@ -58,7 +58,20 @@ public enum PythonJobRunnerError: LocalizedError, Equatable {
     }
 }
 
-public final class PythonJobRunner {
+public protocol PythonJobRunning: AnyObject {
+    @discardableResult
+    func start(
+        segments: [Segment],
+        splitSettings: SplitSettings,
+        generationSettings: GenerationSettings,
+        workDirectory suppliedWorkDirectory: URL?,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL
+
+    func cancel()
+}
+
+public final class PythonJobRunner: PythonJobRunning {
     private var activeProcess: Process?
     private var outputBuffer = Data()
     private let outputQueue = DispatchQueue(label: "ttscc.python-job-runner.output")

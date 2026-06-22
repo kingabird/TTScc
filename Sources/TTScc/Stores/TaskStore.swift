@@ -16,11 +16,12 @@ public final class TaskStore {
     public var finalOutputPath: String?
     public var errorMessage: String?
 
-    @ObservationIgnored private let runner: PythonJobRunner
+    @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let recentTaskStore: RecentTaskStore
+    @ObservationIgnored private var activeGenerationSegments: [Segment]?
 
     public init(
-        runner: PythonJobRunner = PythonJobRunner(),
+        runner: any PythonJobRunning = PythonJobRunner(),
         recentTaskStore: RecentTaskStore = RecentTaskStore()
     ) {
         self.sourceText = ""
@@ -55,6 +56,7 @@ public final class TaskStore {
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
+            activeGenerationSegments = nil
         }
     }
 
@@ -76,6 +78,7 @@ public final class TaskStore {
     public func startGeneration() {
         errorMessage = nil
         finalOutputPath = nil
+        activeGenerationSegments = nil
         let generationSegments = segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
         guard !generationSegments.isEmpty else {
@@ -96,6 +99,7 @@ public final class TaskStore {
         completedSegments = 0
         totalSegments = generationSegments.count
         currentSegmentPreview = generationSegments.first?.text ?? ""
+        activeGenerationSegments = generationSegments
         phase = .generatingSegments
         selectedStep = .generate
         saveRecentTask()
@@ -104,7 +108,8 @@ public final class TaskStore {
             try runner.start(
                 segments: generationSegments,
                 splitSettings: splitSettings,
-                generationSettings: generationSettings
+                generationSettings: generationSettings,
+                workDirectory: nil
             ) { [weak self] event in
                 self?.apply(event)
             }
@@ -117,6 +122,7 @@ public final class TaskStore {
     public func cancelGeneration() {
         runner.cancel()
         phase = .cancelled
+        activeGenerationSegments = nil
     }
 
     public func apply(_ event: JobEvent) {
@@ -124,8 +130,9 @@ public final class TaskStore {
         case "job_started":
             phase = .generatingSegments
             completedSegments = 0
-            totalSegments = event.total ?? segments.count
-            currentSegmentPreview = segments.first?.text ?? ""
+            let previewSegments = activeGenerationSegments ?? segments
+            totalSegments = event.total ?? previewSegments.count
+            currentSegmentPreview = previewSegments.first?.text ?? ""
         case "segment_completed":
             if let total = event.total {
                 totalSegments = total
@@ -137,10 +144,12 @@ public final class TaskStore {
         case "job_completed":
             phase = .completed
             finalOutputPath = event.output
+            activeGenerationSegments = nil
             saveRecentTask()
         case "job_failed":
             phase = .failed
             errorMessage = event.message
+            activeGenerationSegments = nil
         case "log":
             appendLog(event.message)
         default:
@@ -177,6 +186,7 @@ public final class TaskStore {
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
+            activeGenerationSegments = nil
         }
     }
 
@@ -197,8 +207,9 @@ public final class TaskStore {
         guard let eventIndex else { return currentSegmentPreview }
 
         let oneBasedIndex = eventIndex - 1
-        if segments.indices.contains(oneBasedIndex) {
-            return segments[oneBasedIndex].text
+        let previewSegments = activeGenerationSegments ?? segments
+        if previewSegments.indices.contains(oneBasedIndex) {
+            return previewSegments[oneBasedIndex].text
         }
 
         return currentSegmentPreview
