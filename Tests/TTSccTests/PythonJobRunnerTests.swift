@@ -2,6 +2,54 @@ import XCTest
 @testable import TTScc
 
 final class PythonJobRunnerTests: XCTestCase {
+    func testCancelKeepsRunnerBusyUntilProcessTerminates() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let scriptURL = directory.appendingPathComponent("slow-terminate.sh")
+        let script = """
+        #!/bin/sh
+        trap 'sleep 1; exit 0' TERM
+        while true; do
+          sleep 1
+        done
+        """
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let runner = PythonJobRunner(
+            commandConfiguration: .init(
+                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                arguments: { _ in [scriptURL.path] },
+                currentDirectoryURL: directory
+            )
+        )
+
+        var settings = GenerationSettings()
+        settings.voicePath = "/tmp/voice.wav"
+        settings.outputPath = "/tmp/output.wav"
+
+        try runner.start(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: SplitSettings(),
+            generationSettings: settings,
+            workDirectory: directory.appendingPathComponent("job-1", isDirectory: true)
+        ) { _ in }
+
+        runner.cancel()
+
+        XCTAssertThrowsError(
+            try runner.start(
+                segments: [Segment(text: "第二段。")],
+                splitSettings: SplitSettings(),
+                generationSettings: settings,
+                workDirectory: directory.appendingPathComponent("job-2", isDirectory: true)
+            ) { _ in }
+        ) { error in
+            XCTAssertEqual(error as? PythonJobRunnerError, .alreadyRunning)
+        }
+    }
+
     func testPayloadMapsSettingsToBackendKeys() {
         let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
         let splitSettings = SplitSettings(minCharacters: 1, maxCharacters: 100, silenceMilliseconds: 375)

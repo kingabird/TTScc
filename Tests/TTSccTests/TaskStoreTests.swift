@@ -2,6 +2,63 @@ import XCTest
 @testable import TTScc
 
 final class TaskStoreTests: XCTestCase {
+    func testGenerationEventsAfterCancelDoNotChangeCancelledState() {
+        let runner = FakePythonJobRunner()
+        let store = TaskStore(runner: runner)
+        store.segments = [
+            Segment(text: "第一段。"),
+            Segment(text: "第二段。")
+        ]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.generationSettings.outputPath = "/tmp/output.wav"
+
+        store.startGeneration()
+        store.cancelGeneration()
+
+        XCTAssertEqual(store.phase, .cancelled)
+
+        store.apply(JobEvent(type: "segment_completed", total: 2, index: 1, audio: "/tmp/segment-1.wav"))
+        XCTAssertEqual(store.phase, .cancelled)
+        XCTAssertEqual(store.completedSegments, 0)
+        XCTAssertNil(store.finalOutputPath)
+
+        store.apply(JobEvent(type: "job_completed", output: "/tmp/final.wav"))
+        XCTAssertEqual(store.phase, .cancelled)
+        XCTAssertEqual(store.completedSegments, 0)
+        XCTAssertNil(store.finalOutputPath)
+
+        store.apply(JobEvent(type: "job_failed", message: "late failure"))
+        XCTAssertEqual(store.phase, .cancelled)
+        XCTAssertEqual(store.completedSegments, 0)
+        XCTAssertNil(store.finalOutputPath)
+        XCTAssertNil(store.errorMessage)
+    }
+
+    func testRestoreNormalizesInFlightGenerationPhases() throws {
+        let phases: [GenerationPhase] = [.splitting, .generatingSegments, .concatenating]
+
+        for phase in phases {
+            let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+            try recentTaskStore.save(
+                RecentTaskSnapshot(
+                    sourceText: "正文",
+                    segments: [Segment(text: "第一段。")],
+                    splitSettings: SplitSettings(),
+                    generationSettings: GenerationSettings(),
+                    selectedStep: .generate,
+                    phase: phase
+                )
+            )
+            let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+
+            store.restoreRecentTask()
+
+            XCTAssertNotEqual(store.phase, .generatingSegments)
+            XCTAssertNotEqual(store.phase, .concatenating)
+            XCTAssertEqual(store.phase, .idle)
+        }
+    }
+
     func testSegmentCompletedPreviewUsesFilteredGenerationSegments() throws {
         let runner = FakePythonJobRunner()
         let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())

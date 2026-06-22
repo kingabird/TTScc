@@ -72,11 +72,41 @@ public protocol PythonJobRunning: AnyObject {
 }
 
 public final class PythonJobRunner: PythonJobRunning {
-    private var activeProcess: Process?
-    private var outputBuffer = Data()
-    private let outputQueue = DispatchQueue(label: "ttscc.python-job-runner.output")
+    struct CommandConfiguration {
+        var executableURL: URL
+        var arguments: (URL) -> [String]
+        var currentDirectoryURL: URL
 
-    public init() { }
+        init(
+            executableURL: URL = AppPaths.indexTTSPython,
+            arguments: @escaping (URL) -> [String] = { payloadURL in
+                [
+                    AppPaths.backendScript.path,
+                    "--payload",
+                    payloadURL.path
+                ]
+            },
+            currentDirectoryURL: URL = AppPaths.indexTTSRoot
+        ) {
+            self.executableURL = executableURL
+            self.arguments = arguments
+            self.currentDirectoryURL = currentDirectoryURL
+        }
+    }
+
+    private let commandConfiguration: CommandConfiguration
+    private let stateLock = NSLock()
+    private var activeProcess: Process?
+    private var activeJobID: UUID?
+    private var outputBuffer = Data()
+
+    public init() {
+        self.commandConfiguration = CommandConfiguration()
+    }
+
+    init(commandConfiguration: CommandConfiguration) {
+        self.commandConfiguration = commandConfiguration
+    }
 
     @discardableResult
     public func start(
@@ -86,9 +116,12 @@ public final class PythonJobRunner: PythonJobRunning {
         workDirectory suppliedWorkDirectory: URL? = nil,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
-        if activeProcess?.isRunning == true {
+        stateLock.lock()
+        if activeProcess != nil {
+            stateLock.unlock()
             throw PythonJobRunnerError.alreadyRunning
         }
+        stateLock.unlock()
 
         let workDirectory = suppliedWorkDirectory ?? AppPaths.applicationSupportDirectory
             .appendingPathComponent("Jobs", isDirectory: true)
@@ -107,81 +140,120 @@ public final class PythonJobRunner: PythonJobRunning {
 
         let pipe = Pipe()
         let process = Process()
-        process.executableURL = AppPaths.indexTTSPython
-        process.arguments = [
-            AppPaths.backendScript.path,
-            "--payload",
-            payloadURL.path
-        ]
-        process.currentDirectoryURL = AppPaths.indexTTSRoot
+        process.executableURL = commandConfiguration.executableURL
+        process.arguments = commandConfiguration.arguments(payloadURL)
+        process.currentDirectoryURL = commandConfiguration.currentDirectoryURL
         process.standardOutput = pipe
         process.standardError = pipe
 
-        outputQueue.sync {
-            outputBuffer = Data()
-        }
+        let jobID = UUID()
 
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
             guard !data.isEmpty else { return }
-            self?.processOutput(data, onEvent: onEvent)
+            self?.processOutput(data, jobID: jobID, onEvent: onEvent)
         }
 
         process.terminationHandler = { [weak self, weak pipe] _ in
             pipe?.fileHandleForReading.readabilityHandler = nil
-            self?.flushOutput(onEvent: onEvent)
-            self?.activeProcess = nil
+            self?.flushOutput(jobID: jobID, onEvent: onEvent)
+            self?.clearActiveProcess(jobID: jobID)
         }
 
+        stateLock.lock()
+        if activeProcess != nil {
+            stateLock.unlock()
+            pipe.fileHandleForReading.readabilityHandler = nil
+            throw PythonJobRunnerError.alreadyRunning
+        }
         activeProcess = process
-        try process.run()
+        activeJobID = jobID
+        outputBuffer = Data()
+        stateLock.unlock()
+
+        do {
+            try process.run()
+        } catch {
+            clearActiveProcess(jobID: jobID)
+            throw error
+        }
+
         return workDirectory
     }
 
     public func cancel() {
-        guard let process = activeProcess, process.isRunning else {
-            activeProcess = nil
-            return
-        }
+        stateLock.lock()
+        let process = activeProcess?.isRunning == true ? activeProcess : nil
+        stateLock.unlock()
+
+        guard let process else { return }
         process.terminate()
-        activeProcess = nil
     }
 
-    private func processOutput(_ data: Data, onEvent: @escaping @MainActor (JobEvent) -> Void) {
-        outputQueue.async { [weak self] in
-            guard let self else { return }
-            self.outputBuffer.append(data)
-            self.emitCompleteLines(onEvent: onEvent)
+    private func processOutput(_ data: Data, jobID: UUID, onEvent: @escaping @MainActor (JobEvent) -> Void) {
+        let events = stateLock.withLock {
+            guard activeJobID == jobID else { return [JobEvent]() }
+            outputBuffer.append(data)
+            return extractCompleteLineEvents()
+        }
+        emit(events, onEvent: onEvent)
+    }
+
+    private func flushOutput(jobID: UUID, onEvent: @escaping @MainActor (JobEvent) -> Void) {
+        let events = stateLock.withLock {
+            guard activeJobID == jobID else { return [JobEvent]() }
+            guard !outputBuffer.isEmpty else { return [JobEvent]() }
+            let event = event(from: outputBuffer)
+            outputBuffer.removeAll()
+            return event.map { [$0] } ?? []
+        }
+        emit(events, onEvent: onEvent)
+    }
+
+    private func clearActiveProcess(jobID: UUID) {
+        stateLock.withLock {
+            guard activeJobID == jobID else { return }
+            activeProcess = nil
+            activeJobID = nil
+            outputBuffer.removeAll()
         }
     }
 
-    private func flushOutput(onEvent: @escaping @MainActor (JobEvent) -> Void) {
-        outputQueue.async { [weak self] in
-            guard let self else { return }
-            if !self.outputBuffer.isEmpty {
-                self.emitLineData(self.outputBuffer, onEvent: onEvent)
-                self.outputBuffer.removeAll()
-            }
-        }
-    }
-
-    private func emitCompleteLines(onEvent: @escaping @MainActor (JobEvent) -> Void) {
+    private func extractCompleteLineEvents() -> [JobEvent] {
+        var events: [JobEvent] = []
         while let newlineIndex = outputBuffer.firstIndex(of: 0x0A) {
             let lineData = outputBuffer[..<newlineIndex]
             outputBuffer.removeSubrange(...newlineIndex)
-            emitLineData(Data(lineData), onEvent: onEvent)
+            if let event = event(from: Data(lineData)) {
+                events.append(event)
+            }
         }
+        return events
     }
 
-    private func emitLineData(_ data: Data, onEvent: @escaping @MainActor (JobEvent) -> Void) {
+    private func event(from data: Data) -> JobEvent? {
         guard let line = String(data: data, encoding: .utf8),
               let event = JobEventParser.parseLine(line)
         else {
-            return
+            return nil
         }
 
-        Task { @MainActor in
-            onEvent(event)
+        return event
+    }
+
+    private func emit(_ events: [JobEvent], onEvent: @escaping @MainActor (JobEvent) -> Void) {
+        for event in events {
+            Task { @MainActor in
+                onEvent(event)
+            }
         }
+    }
+}
+
+private extension NSLock {
+    func withLock<Result>(_ body: () -> Result) -> Result {
+        lock()
+        defer { unlock() }
+        return body()
     }
 }

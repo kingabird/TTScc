@@ -19,6 +19,7 @@ public final class TaskStore {
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let recentTaskStore: RecentTaskStore
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
+    @ObservationIgnored private var isIgnoringGenerationEvents = false
 
     public init(
         runner: any PythonJobRunning = PythonJobRunner(),
@@ -100,6 +101,7 @@ public final class TaskStore {
         totalSegments = generationSegments.count
         currentSegmentPreview = generationSegments.first?.text ?? ""
         activeGenerationSegments = generationSegments
+        isIgnoringGenerationEvents = false
         phase = .generatingSegments
         selectedStep = .generate
         saveRecentTask()
@@ -123,9 +125,12 @@ public final class TaskStore {
         runner.cancel()
         phase = .cancelled
         activeGenerationSegments = nil
+        isIgnoringGenerationEvents = true
     }
 
     public func apply(_ event: JobEvent) {
+        guard !isIgnoringGenerationEvents else { return }
+
         switch event.type {
         case "job_started":
             phase = .generatingSegments
@@ -182,11 +187,14 @@ public final class TaskStore {
             splitSettings = snapshot.splitSettings
             generationSettings = snapshot.generationSettings
             selectedStep = snapshot.selectedStep
-            phase = snapshot.phase
+            phase = normalizedRestoredPhase(snapshot.phase)
+            activeGenerationSegments = nil
+            isIgnoringGenerationEvents = false
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
             activeGenerationSegments = nil
+            isIgnoringGenerationEvents = false
         }
     }
 
@@ -220,6 +228,15 @@ public final class TaskStore {
         logs.append(message)
         if logs.count > 500 {
             logs.removeFirst(logs.count - 500)
+        }
+    }
+
+    private func normalizedRestoredPhase(_ phase: GenerationPhase) -> GenerationPhase {
+        switch phase {
+        case .splitting, .generatingSegments, .concatenating:
+            return .idle
+        case .idle, .completed, .failed, .cancelled:
+            return phase
         }
     }
 }
