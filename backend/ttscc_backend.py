@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -61,6 +62,7 @@ def run_and_stream(command, cwd):
         text=True,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
     )
     assert process.stdout is not None
     for line in process.stdout:
@@ -136,6 +138,7 @@ def run_job(args):
     write_jsonl(batch_file, batch_rows_for(payload, segments))
 
     emit({"type": "job_started", "total": len(segments)})
+    emit({"type": "segment_started", "index": 1, "total": len(segments)})
     batch_command = [
         *command_base,
         "batch",
@@ -170,6 +173,8 @@ def run_job(args):
                     "audio": match.group(1),
                 }
             )
+            if completed < len(segments):
+                emit({"type": "segment_started", "index": completed + 1, "total": len(segments)})
 
     if completed != len(segments):
         raise RuntimeError(f"Expected {len(segments)} generated segments, got {completed}")

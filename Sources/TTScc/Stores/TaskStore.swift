@@ -1,6 +1,20 @@
 import Observation
 import Foundation
 
+public struct GenerationSegmentProgress: Identifiable, Equatable {
+    public enum Status: Equatable {
+        case pending
+        case running
+        case completed
+    }
+
+    public let id: Segment.ID
+    public let ordinal: Int
+    public let text: String
+    public let status: Status
+    public let progress: Double?
+}
+
 @Observable
 public final class TaskStore {
     public var sourceText: String
@@ -15,16 +29,22 @@ public final class TaskStore {
     public var logs: [String]
     public var finalOutputPath: String?
     public var errorMessage: String?
+    public private(set) var currentSegmentIndex: Int?
+    public private(set) var currentProjectID: UUID
+    public private(set) var savedProjects: [SavedProject]
 
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let recentTaskStore: RecentTaskStore
+    @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
     @ObservationIgnored private var activeGenerationID: UUID?
+    @ObservationIgnored private var generationStartedAt: Date?
     @ObservationIgnored private var isIgnoringGenerationEvents = false
 
     public init(
         runner: any PythonJobRunning = PythonJobRunner(),
-        recentTaskStore: RecentTaskStore = RecentTaskStore()
+        recentTaskStore: RecentTaskStore = RecentTaskStore(),
+        projectLibraryStore: ProjectLibraryStore = ProjectLibraryStore()
     ) {
         self.sourceText = ""
         self.segments = []
@@ -38,8 +58,65 @@ public final class TaskStore {
         self.logs = []
         self.finalOutputPath = nil
         self.errorMessage = nil
+        self.currentSegmentIndex = nil
+        self.currentProjectID = UUID()
+        self.savedProjects = []
         self.runner = runner
         self.recentTaskStore = recentTaskStore
+        self.projectLibraryStore = projectLibraryStore
+        refreshSavedProjects()
+    }
+
+    public func startNewProject() {
+        sourceText = ""
+        segments = []
+        splitSettings = SplitSettings()
+        generationSettings = GenerationSettings()
+        selectedStep = .import
+        phase = .idle
+        completedSegments = 0
+        totalSegments = 0
+        currentSegmentPreview = ""
+        logs = []
+        finalOutputPath = nil
+        errorMessage = nil
+        currentSegmentIndex = nil
+        currentProjectID = UUID()
+        activeGenerationSegments = nil
+        activeGenerationID = nil
+        generationStartedAt = nil
+        isIgnoringGenerationEvents = false
+        saveRecentTask()
+    }
+
+    public func refreshSavedProjects() {
+        do {
+            savedProjects = try projectLibraryStore.loadProjects()
+        } catch {
+            appendLog("Failed to load projects: \(error.localizedDescription)")
+            savedProjects = []
+        }
+    }
+
+    public func openProject(_ projectID: UUID) throws {
+        guard let project = try projectLibraryStore.loadProject(projectID) else { return }
+        applySnapshot(project.snapshot, restoringInFlightPhase: true)
+        currentProjectID = project.id
+        selectedStep = .edit
+        activeGenerationSegments = nil
+        activeGenerationID = nil
+        currentSegmentIndex = nil
+        isIgnoringGenerationEvents = false
+        saveRecentTask()
+    }
+
+    public func deleteProject(_ projectID: UUID) throws {
+        try projectLibraryStore.deleteProject(projectID)
+        refreshSavedProjects()
+
+        if projectID == currentProjectID {
+            startNewProject()
+        }
     }
 
     public func splitSourceText() {
@@ -111,9 +188,12 @@ public final class TaskStore {
         completedSegments = 0
         totalSegments = generationSegments.count
         currentSegmentPreview = generationSegments.first?.text ?? ""
+        currentSegmentIndex = 1
+        logs = ["正在启动语音生成模型，启动时间由本机配置决定。"]
         activeGenerationSegments = generationSegments
         let generationID = UUID()
         activeGenerationID = generationID
+        generationStartedAt = Date()
         isIgnoringGenerationEvents = false
         phase = .generatingSegments
         selectedStep = .generate
@@ -133,6 +213,8 @@ public final class TaskStore {
             errorMessage = error.localizedDescription
             activeGenerationSegments = nil
             activeGenerationID = nil
+            currentSegmentIndex = nil
+            generationStartedAt = nil
             saveRecentTask()
         }
     }
@@ -142,8 +224,28 @@ public final class TaskStore {
         phase = .cancelled
         activeGenerationSegments = nil
         activeGenerationID = nil
+        generationStartedAt = nil
+        currentSegmentIndex = nil
         isIgnoringGenerationEvents = true
         saveRecentTask()
+    }
+
+    public var generationSegmentProgresses: [GenerationSegmentProgress] {
+        let progressSegments = activeGenerationSegments ?? segments.filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        return progressSegments.enumerated().map { index, segment in
+            let ordinal = index + 1
+            let status = segmentStatus(for: ordinal)
+            return GenerationSegmentProgress(
+                id: segment.id,
+                ordinal: ordinal,
+                text: segment.text,
+                status: status,
+                progress: progressValue(for: status)
+            )
+        }
     }
 
     public func apply(_ event: JobEvent) {
@@ -164,37 +266,74 @@ public final class TaskStore {
             let previewSegments = activeGenerationSegments ?? segments
             totalSegments = event.total ?? previewSegments.count
             currentSegmentPreview = previewSegments.first?.text ?? ""
+            currentSegmentIndex = previewSegments.isEmpty ? nil : 1
+            if generationStartedAt == nil {
+                generationStartedAt = Date()
+            }
+            appendLog("开始生成：\(totalSegments) 段")
+        case "segment_started":
+            phase = .generatingSegments
+            if let total = event.total {
+                totalSegments = total
+            }
+            currentSegmentIndex = event.index
+            currentSegmentPreview = segmentPreview(for: event.index)
+            appendLog("开始第 \(event.index ?? completedSegments + 1) / \(max(totalSegments, event.total ?? 0)) 段")
         case "segment_completed":
             if let total = event.total {
                 totalSegments = total
             }
             completedSegments = completedCount(from: event)
+            currentSegmentIndex = completedSegments >= totalSegments ? nil : event.index
             currentSegmentPreview = segmentPreview(for: event.index)
+            appendLog("完成第 \(completedSegments) / \(max(totalSegments, completedSegments)) 段")
             saveRecentTask()
         case "concat_started":
             phase = .concatenating
+            currentSegmentIndex = nil
+            appendLog("开始合并音频")
             saveRecentTask()
         case "job_completed":
             phase = .completed
             finalOutputPath = event.output
+            appendLog("生成完成，总用时 \(formattedGenerationDuration())")
             activeGenerationSegments = nil
             activeGenerationID = nil
+            generationStartedAt = nil
+            currentSegmentIndex = nil
             saveRecentTask()
         case "job_failed":
             phase = .failed
             errorMessage = event.message
+            appendLog("生成失败：\(event.message ?? "未知错误")")
             activeGenerationSegments = nil
             activeGenerationID = nil
+            generationStartedAt = nil
+            currentSegmentIndex = nil
             saveRecentTask()
         case "log":
-            appendLog(event.message)
+            break
         default:
             break
         }
     }
 
     public func saveRecentTask() {
-        let snapshot = RecentTaskSnapshot(
+        let snapshot = makeSnapshot()
+
+        do {
+            try recentTaskStore.save(snapshot)
+            if snapshot.hasProjectContent {
+                try projectLibraryStore.upsert(projectID: currentProjectID, snapshot: snapshot)
+            }
+            refreshSavedProjects()
+        } catch {
+            appendLog("Failed to save recent task: \(error.localizedDescription)")
+        }
+    }
+
+    private func makeSnapshot() -> RecentTaskSnapshot {
+        RecentTaskSnapshot(
             sourceText: sourceText,
             segments: segments,
             splitSettings: splitSettings,
@@ -208,32 +347,13 @@ public final class TaskStore {
             errorMessage: errorMessage,
             logs: logs
         )
-
-        do {
-            try recentTaskStore.save(snapshot)
-        } catch {
-            appendLog("Failed to save recent task: \(error.localizedDescription)")
-        }
     }
 
     public func restoreRecentTask() {
         do {
             guard let snapshot = try recentTaskStore.load() else { return }
-            sourceText = snapshot.sourceText
-            segments = snapshot.segments
-            splitSettings = snapshot.splitSettings
-            generationSettings = snapshot.generationSettings
-            selectedStep = snapshot.selectedStep
-            phase = normalizedRestoredPhase(snapshot.phase)
-            completedSegments = snapshot.completedSegments
-            totalSegments = snapshot.totalSegments
-            currentSegmentPreview = snapshot.currentSegmentPreview
-            finalOutputPath = snapshot.finalOutputPath
-            errorMessage = snapshot.errorMessage
-            logs = snapshot.logs
-            activeGenerationSegments = nil
-            activeGenerationID = nil
-            isIgnoringGenerationEvents = false
+            applySnapshot(snapshot, restoringInFlightPhase: true)
+            refreshSavedProjects()
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
@@ -241,6 +361,26 @@ public final class TaskStore {
             activeGenerationID = nil
             isIgnoringGenerationEvents = false
         }
+    }
+
+    private func applySnapshot(_ snapshot: RecentTaskSnapshot, restoringInFlightPhase: Bool) {
+        sourceText = snapshot.sourceText
+        segments = snapshot.segments
+        splitSettings = snapshot.splitSettings
+        generationSettings = snapshot.generationSettings
+        selectedStep = snapshot.selectedStep
+        phase = restoringInFlightPhase ? normalizedRestoredPhase(snapshot.phase) : snapshot.phase
+        completedSegments = snapshot.completedSegments
+        totalSegments = snapshot.totalSegments
+        currentSegmentPreview = snapshot.currentSegmentPreview
+        finalOutputPath = snapshot.finalOutputPath
+        errorMessage = snapshot.errorMessage
+        logs = snapshot.logs
+        activeGenerationSegments = nil
+        activeGenerationID = nil
+        generationStartedAt = nil
+        currentSegmentIndex = nil
+        isIgnoringGenerationEvents = false
     }
 
     private func failValidation(_ message: String) {
@@ -258,7 +398,32 @@ public final class TaskStore {
         logs = []
         activeGenerationSegments = nil
         activeGenerationID = nil
+        generationStartedAt = nil
+        currentSegmentIndex = nil
         isIgnoringGenerationEvents = false
+    }
+
+    private func segmentStatus(for ordinal: Int) -> GenerationSegmentProgress.Status {
+        if phase == .completed || phase == .concatenating || ordinal <= completedSegments {
+            return .completed
+        }
+
+        if phase == .generatingSegments && currentSegmentIndex == ordinal {
+            return .running
+        }
+
+        return .pending
+    }
+
+    private func progressValue(for status: GenerationSegmentProgress.Status) -> Double? {
+        switch status {
+        case .pending:
+            return 0
+        case .running:
+            return nil
+        case .completed:
+            return 1
+        }
     }
 
     private func completedCount(from event: JobEvent) -> Int {
@@ -289,6 +454,24 @@ public final class TaskStore {
         }
     }
 
+    private func formattedGenerationDuration() -> String {
+        guard let generationStartedAt else { return "0.0 秒" }
+        let duration = max(0, Date().timeIntervalSince(generationStartedAt))
+        if duration < 60 {
+            return String(format: "%.1f 秒", duration)
+        }
+
+        let totalSeconds = Int(duration.rounded())
+        let minutes = totalSeconds / 60
+        let seconds = totalSeconds % 60
+        if minutes < 60 {
+            return "\(minutes) 分 \(seconds) 秒"
+        }
+
+        let hours = minutes / 60
+        return "\(hours) 小时 \(minutes % 60) 分 \(seconds) 秒"
+    }
+
     private func normalizedRestoredPhase(_ phase: GenerationPhase) -> GenerationPhase {
         switch phase {
         case .splitting, .generatingSegments, .concatenating:
@@ -296,5 +479,14 @@ public final class TaskStore {
         case .idle, .completed, .failed, .cancelled:
             return phase
         }
+    }
+}
+
+private extension RecentTaskSnapshot {
+    var hasProjectContent: Bool {
+        if !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        return segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }

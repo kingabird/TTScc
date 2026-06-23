@@ -33,6 +33,10 @@ enum AppPaths {
         applicationSupportDirectory.appendingPathComponent("recent-task.json")
     }
 
+    static var projectLibraryFile: URL {
+        applicationSupportDirectory.appendingPathComponent("projects.json")
+    }
+
     private static func findBackendScript(startingAt startURL: URL) -> URL? {
         var current = startURL.standardizedFileURL
         let fileManager = FileManager.default

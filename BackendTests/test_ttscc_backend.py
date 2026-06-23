@@ -143,13 +143,15 @@ def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
 
     progress_events = [event for event in events if event["type"] != "log"]
     assert progress_events[0] == {"type": "job_started", "total": 2}
-    assert progress_events[1]["type"] == "segment_completed"
-    assert progress_events[1]["index"] == 1
-    assert progress_events[1]["total"] == 2
+    assert progress_events[1] == {"type": "segment_started", "index": 1, "total": 2}
     assert progress_events[2]["type"] == "segment_completed"
-    assert progress_events[2]["index"] == 2
+    assert progress_events[2]["index"] == 1
     assert progress_events[2]["total"] == 2
-    assert progress_events[3] == {"type": "concat_started", "total": 2}
+    assert progress_events[3] == {"type": "segment_started", "index": 2, "total": 2}
+    assert progress_events[4]["type"] == "segment_completed"
+    assert progress_events[4]["index"] == 2
+    assert progress_events[4]["total"] == 2
+    assert progress_events[5] == {"type": "concat_started", "total": 2}
     assert progress_events[-1] == {"type": "job_completed", "output": str(output)}
 
     batch_rows = read_jsonl(work_dir / "batch.jsonl")

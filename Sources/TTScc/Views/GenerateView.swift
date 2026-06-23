@@ -21,9 +21,9 @@ struct GenerateView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Generate Audio")
+                    Text("生成音频")
                         .font(.title2.weight(.semibold))
-                    Text("\(validSegmentCount) non-empty segments ready")
+                    Text("\(validSegmentCount) 个非空分段可生成")
                         .foregroundStyle(.secondary)
                 }
 
@@ -71,9 +71,17 @@ struct GenerateView: View {
 
                 HStack {
                     Button {
+                        store.selectedStep = .edit
+                        store.saveRecentTask()
+                    } label: {
+                        Label("上一步", systemImage: "arrow.left")
+                    }
+                    .disabled(isRunning)
+
+                    Button {
                         store.startGeneration()
                     } label: {
-                        Label("Start", systemImage: "play.fill")
+                        Label("开始生成", systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canStart)
@@ -81,7 +89,7 @@ struct GenerateView: View {
                     Button(role: .cancel) {
                         store.cancelGeneration()
                     } label: {
-                        Label("Cancel", systemImage: "stop.fill")
+                        Label("取消", systemImage: "stop.fill")
                     }
                     .disabled(!isRunning)
 

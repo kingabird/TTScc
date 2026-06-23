@@ -2,33 +2,34 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var store: TaskStore
+    @State private var selectedSection: SidebarSection = .importText
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $store.selectedStep) {
-                ForEach(WizardStep.allCases, id: \.self) { step in
-                    Label(step.title, systemImage: step.systemImage)
-                        .tag(step)
-                        .disabled(step == .generate && !hasGeneratableSegments)
+            List(selection: $selectedSection) {
+                ForEach(SidebarSection.allCases, id: \.self) { section in
+                    Label(section.title, systemImage: section.systemImage)
+                        .tag(section)
                 }
             }
             .listStyle(.sidebar)
             .navigationTitle("TTScc")
         } detail: {
             Group {
-                switch store.selectedStep {
-                case .import:
-                    ImportView(store: store)
-                case .edit:
-                    SegmentEditorView(store: store)
-                case .generate:
-                    GenerateView(store: store)
+                switch selectedSection {
+                case .importText:
+                    ProjectWorkflowView(store: store)
+                case .existingProjects:
+                    ExistingProjectsView(store: store) {
+                        selectedSection = .importText
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
             store.restoreRecentTask()
+            store.refreshSavedProjects()
             if store.selectedStep == .generate && !hasGeneratableSegments {
                 store.selectedStep = .edit
             }
@@ -45,26 +46,273 @@ struct ContentView: View {
     }
 }
 
-private extension WizardStep {
+private struct ProjectWorkflowView: View {
+    @Bindable var store: TaskStore
+
+    var body: some View {
+        Group {
+            switch store.selectedStep {
+            case .import:
+                ImportView(store: store)
+            case .edit:
+                SegmentEditorView(store: store)
+            case .generate:
+                GenerateView(store: store)
+            }
+        }
+    }
+}
+
+private enum SidebarSection: String, CaseIterable {
+    case importText
+    case existingProjects
+}
+
+private extension SidebarSection {
     var title: String {
         switch self {
-        case .import:
-            "Import"
-        case .edit:
-            "Edit Segments"
-        case .generate:
-            "Generate"
+        case .importText:
+            "导入文本"
+        case .existingProjects:
+            "已有项目"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .import:
+        case .importText:
             "text.page"
-        case .edit:
-            "list.bullet.rectangle"
-        case .generate:
+        case .existingProjects:
+            "tray.full"
+        }
+    }
+}
+
+struct ExistingProjectsView: View {
+    @Bindable var store: TaskStore
+    var didOpenProject: () -> Void
+    @State private var errorMessage: String?
+    @State private var pendingDeleteProject: SavedProject?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("已有项目")
+                        .font(.title2.weight(.semibold))
+                    Text("\(store.savedProjects.count) 个项目")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button {
+                    store.refreshSavedProjects()
+                } label: {
+                    Label("刷新", systemImage: "arrow.clockwise")
+                }
+            }
+
+            if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+
+            if store.savedProjects.isEmpty {
+                ContentUnavailableView(
+                    "暂无项目",
+                    systemImage: "tray",
+                    description: Text("导入文本并拆分后，项目会出现在这里。")
+                )
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(store.savedProjects) { project in
+                            ProjectListRow(
+                                project: project,
+                                openAction: {
+                                    open(project)
+                                },
+                                deleteAction: {
+                                    pendingDeleteProject = project
+                                }
+                            )
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    pendingDeleteProject = project
+                                } label: {
+                                    Label("删除项目", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(24)
+        .onAppear {
+            store.refreshSavedProjects()
+        }
+        .confirmationDialog(
+            "删除项目？",
+            isPresented: Binding(
+                get: { pendingDeleteProject != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingDeleteProject = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除", role: .destructive) {
+                if let project = pendingDeleteProject {
+                    delete(project)
+                }
+                pendingDeleteProject = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingDeleteProject = nil
+            }
+        } message: {
+            Text("只会删除项目记录，不会删除已经生成的音频文件。")
+        }
+    }
+
+    private func open(_ project: SavedProject) {
+        do {
+            try store.openProject(project.id)
+            errorMessage = nil
+            didOpenProject()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func delete(_ project: SavedProject) {
+        do {
+            try store.deleteProject(project.id)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct ProjectListRow: View {
+    let project: SavedProject
+    var openAction: () -> Void
+    var deleteAction: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: openAction) {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: phaseImage(for: project.snapshot.phase))
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(phaseColor(for: project.snapshot.phase))
+                        .frame(width: 28, height: 28)
+                        .background(phaseColor(for: project.snapshot.phase).opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 8) {
+                            Text(project.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            Text(phaseText(for: project.snapshot.phase))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(phaseColor(for: project.snapshot.phase))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(phaseColor(for: project.snapshot.phase).opacity(0.12), in: Capsule())
+                        }
+
+                        Text(projectDetail(for: project))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .contentShape(Rectangle())
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+
+            Button(role: .destructive, action: deleteAction) {
+                Image(systemName: "trash")
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .opacity(isHovered ? 1 : 0)
+            .help("删除项目")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isHovered ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor).opacity(0.45))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(isHovered ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06), lineWidth: 1)
+        }
+        .onHover { isHovered = $0 }
+    }
+
+    private func projectDetail(for project: SavedProject) -> String {
+        "\(project.snapshot.segments.count) 段 · 更新于 \(project.updatedAt.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    private func phaseText(for phase: GenerationPhase) -> String {
+        switch phase {
+        case .idle:
+            "草稿"
+        case .splitting:
+            "拆分中"
+        case .generatingSegments:
+            "生成中"
+        case .concatenating:
+            "合成中"
+        case .completed:
+            "已完成"
+        case .failed:
+            "失败"
+        case .cancelled:
+            "已取消"
+        }
+    }
+
+    private func phaseColor(for phase: GenerationPhase) -> Color {
+        switch phase {
+        case .completed:
+            .green
+        case .failed:
+            .red
+        case .cancelled:
+            .orange
+        case .generatingSegments, .concatenating:
+            .accentColor
+        case .idle, .splitting:
+            .secondary
+        }
+    }
+
+    private func phaseImage(for phase: GenerationPhase) -> String {
+        switch phase {
+        case .completed:
+            "checkmark.circle"
+        case .failed:
+            "exclamationmark.triangle"
+        case .cancelled:
+            "stop.circle"
+        case .generatingSegments, .concatenating:
             "waveform"
+        case .idle, .splitting:
+            "doc.text"
         }
     }
 }
