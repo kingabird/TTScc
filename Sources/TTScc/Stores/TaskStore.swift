@@ -52,6 +52,7 @@ public final class TaskStore {
                 minCharacters: splitSettings.minCharacters,
                 maxCharacters: splitSettings.maxCharacters
             )
+            resetGenerationResult()
             selectedStep = .edit
             phase = .idle
             saveRecentTask()
@@ -69,17 +70,20 @@ public final class TaskStore {
         } else {
             segments.append(newSegment)
         }
+        resetGenerationResult()
         saveRecentTask()
     }
 
     public func deleteSegments(at offsets: IndexSet) {
         segments.remove(atOffsets: offsets)
+        resetGenerationResult()
         saveRecentTask()
     }
 
     public func updateSegment(_ segmentID: Segment.ID, text: String) {
         guard let index = segments.firstIndex(where: { $0.id == segmentID }) else { return }
         segments[index].text = text
+        resetGenerationResult()
         saveRecentTask()
     }
 
@@ -166,8 +170,10 @@ public final class TaskStore {
             }
             completedSegments = completedCount(from: event)
             currentSegmentPreview = segmentPreview(for: event.index)
+            saveRecentTask()
         case "concat_started":
             phase = .concatenating
+            saveRecentTask()
         case "job_completed":
             phase = .completed
             finalOutputPath = event.output
@@ -194,7 +200,13 @@ public final class TaskStore {
             splitSettings: splitSettings,
             generationSettings: generationSettings,
             selectedStep: selectedStep,
-            phase: phase
+            phase: phase,
+            completedSegments: completedSegments,
+            totalSegments: totalSegments,
+            currentSegmentPreview: currentSegmentPreview,
+            finalOutputPath: finalOutputPath,
+            errorMessage: errorMessage,
+            logs: logs
         )
 
         do {
@@ -213,6 +225,12 @@ public final class TaskStore {
             generationSettings = snapshot.generationSettings
             selectedStep = snapshot.selectedStep
             phase = normalizedRestoredPhase(snapshot.phase)
+            completedSegments = snapshot.completedSegments
+            totalSegments = snapshot.totalSegments
+            currentSegmentPreview = snapshot.currentSegmentPreview
+            finalOutputPath = snapshot.finalOutputPath
+            errorMessage = snapshot.errorMessage
+            logs = snapshot.logs
             activeGenerationSegments = nil
             activeGenerationID = nil
             isIgnoringGenerationEvents = false
@@ -228,6 +246,19 @@ public final class TaskStore {
     private func failValidation(_ message: String) {
         phase = .failed
         errorMessage = message
+    }
+
+    private func resetGenerationResult() {
+        phase = .idle
+        completedSegments = 0
+        totalSegments = 0
+        currentSegmentPreview = ""
+        finalOutputPath = nil
+        errorMessage = nil
+        logs = []
+        activeGenerationSegments = nil
+        activeGenerationID = nil
+        isIgnoringGenerationEvents = false
     }
 
     private func completedCount(from event: JobEvent) -> Int {

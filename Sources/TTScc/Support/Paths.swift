@@ -4,7 +4,25 @@ enum AppPaths {
     static let indexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts", isDirectory: true)
     static let indexTTSPython = URL(fileURLWithPath: "/path/to/index-tts/.venv/bin/python")
     static let defaultModelDirectory = URL(fileURLWithPath: "/path/to/index-tts/checkpoints", isDirectory: true)
-    static let backendScript = URL(fileURLWithPath: "/path/to/TTScc/backend/ttscc_backend.py")
+    static var backendScript: URL {
+        if let override = ProcessInfo.processInfo.environment["TTSCC_BACKEND_SCRIPT"], !override.isEmpty {
+            return URL(fileURLWithPath: override)
+        }
+
+        let fallback = URL(fileURLWithPath: "/path/to/TTScc/backend/ttscc_backend.py")
+        let searchRoots = [
+            FileManager.default.currentDirectoryPath,
+            Bundle.main.bundleURL.path
+        ]
+
+        for root in searchRoots {
+            if let script = findBackendScript(startingAt: URL(fileURLWithPath: root)) {
+                return script
+            }
+        }
+
+        return fallback
+    }
 
     static var applicationSupportDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -13,5 +31,27 @@ enum AppPaths {
 
     static var recentTaskFile: URL {
         applicationSupportDirectory.appendingPathComponent("recent-task.json")
+    }
+
+    private static func findBackendScript(startingAt startURL: URL) -> URL? {
+        var current = startURL.standardizedFileURL
+        let fileManager = FileManager.default
+
+        for _ in 0..<8 {
+            let candidate = current
+                .appendingPathComponent("backend", isDirectory: true)
+                .appendingPathComponent("ttscc_backend.py")
+            if fileManager.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path {
+                return nil
+            }
+            current = parent
+        }
+
+        return nil
     }
 }

@@ -2,6 +2,56 @@ import XCTest
 @testable import TTScc
 
 final class TaskStoreTests: XCTestCase {
+    func testSplittingNewTextClearsPreviousGenerationResult() {
+        let store = TaskStore(runner: FakePythonJobRunner())
+        store.sourceText = "第一段。"
+        store.phase = .completed
+        store.completedSegments = 2
+        store.totalSegments = 2
+        store.currentSegmentPreview = "旧段落"
+        store.finalOutputPath = "/tmp/old.wav"
+        store.logs = ["old log"]
+
+        store.splitSourceText()
+
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(store.completedSegments, 0)
+        XCTAssertEqual(store.totalSegments, 0)
+        XCTAssertEqual(store.currentSegmentPreview, "")
+        XCTAssertNil(store.finalOutputPath)
+        XCTAssertTrue(store.logs.isEmpty)
+    }
+
+    func testRestoreCompletedRecentTaskRestoresOutputAndProgress() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        try recentTaskStore.save(
+            RecentTaskSnapshot(
+                sourceText: "正文",
+                segments: [Segment(text: "第一段。")],
+                splitSettings: SplitSettings(),
+                generationSettings: GenerationSettings(),
+                selectedStep: .generate,
+                phase: .completed,
+                completedSegments: 1,
+                totalSegments: 1,
+                currentSegmentPreview: "第一段。",
+                finalOutputPath: "/tmp/final.wav",
+                errorMessage: nil,
+                logs: ["Generated: /tmp/final.wav"]
+            )
+        )
+        let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+
+        store.restoreRecentTask()
+
+        XCTAssertEqual(store.phase, .completed)
+        XCTAssertEqual(store.completedSegments, 1)
+        XCTAssertEqual(store.totalSegments, 1)
+        XCTAssertEqual(store.currentSegmentPreview, "第一段。")
+        XCTAssertEqual(store.finalOutputPath, "/tmp/final.wav")
+        XCTAssertEqual(store.logs, ["Generated: /tmp/final.wav"])
+    }
+
     @MainActor
     func testQueuedEventFromCancelledGenerationDoesNotApplyToNextGeneration() {
         let runner = FakePythonJobRunner()
