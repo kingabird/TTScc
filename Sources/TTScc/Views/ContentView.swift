@@ -3,6 +3,8 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var store: TaskStore
     @State private var selectedSection: SidebarSection = .importText
+    @State private var existingProjectsMode: ExistingProjectsMode = .list
+    @State private var didPrepareInitialSession = false
 
     var body: some View {
         NavigationSplitView {
@@ -18,20 +20,50 @@ struct ContentView: View {
             Group {
                 switch selectedSection {
                 case .importText:
-                    ProjectWorkflowView(store: store)
+                    ProjectWorkflowView(store: store, showsSegmentBackButton: true)
                 case .existingProjects:
-                    ExistingProjectsView(store: store) {
-                        selectedSection = .importText
+                    switch existingProjectsMode {
+                    case .list:
+                        ExistingProjectsView(store: store) {
+                            existingProjectsMode = .editing
+                        }
+                    case .editing:
+                        ProjectWorkflowView(
+                            store: store,
+                            showsSegmentBackButton: false,
+                            returnToProjectList: {
+                                existingProjectsMode = .list
+                                store.refreshSavedProjects()
+                            }
+                        )
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
-            store.restoreRecentTask()
+            guard !didPrepareInitialSession else {
+                store.refreshSavedProjects()
+                return
+            }
+
+            didPrepareInitialSession = true
+            selectedSection = .importText
+            existingProjectsMode = .list
+            store.startNewProject()
             store.refreshSavedProjects()
             if store.selectedStep == .generate && !hasGeneratableSegments {
                 store.selectedStep = .edit
+            }
+        }
+        .onChange(of: selectedSection) { _, section in
+            switch section {
+            case .importText:
+                existingProjectsMode = .list
+                store.startNewProject()
+            case .existingProjects:
+                existingProjectsMode = .list
+                store.refreshSavedProjects()
             }
         }
         .onChange(of: hasGeneratableSegments) { _, canGenerate in
@@ -48,17 +80,43 @@ struct ContentView: View {
 
 private struct ProjectWorkflowView: View {
     @Bindable var store: TaskStore
+    let showsSegmentBackButton: Bool
+    var returnToProjectList: (() -> Void)?
 
     var body: some View {
-        Group {
-            switch store.selectedStep {
-            case .import:
-                ImportView(store: store)
-            case .edit:
-                SegmentEditorView(store: store)
-            case .generate:
-                GenerateView(store: store)
+        VStack(spacing: 0) {
+            if let returnToProjectList {
+                HStack(spacing: 12) {
+                    Button(action: returnToProjectList) {
+                        Label("项目列表", systemImage: "chevron.left")
+                    }
+
+                    Divider()
+                        .frame(height: 18)
+
+                    Text("编辑已有项目")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+
+                Divider()
             }
+
+            Group {
+                switch store.selectedStep {
+                case .import:
+                    ImportView(store: store)
+                case .edit:
+                    SegmentEditorView(store: store, showsPreviousButton: showsSegmentBackButton)
+                case .generate:
+                    GenerateView(store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -66,6 +124,11 @@ private struct ProjectWorkflowView: View {
 private enum SidebarSection: String, CaseIterable {
     case importText
     case existingProjects
+}
+
+private enum ExistingProjectsMode {
+    case list
+    case editing
 }
 
 private extension SidebarSection {

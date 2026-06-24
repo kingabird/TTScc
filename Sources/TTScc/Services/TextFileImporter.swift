@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public enum TextFileImporter {
@@ -13,6 +14,14 @@ public enum TextFileImporter {
     }
 
     public static func loadText(from url: URL) throws -> String {
+        if url.pathExtension.localizedCaseInsensitiveCompare("rtf") == .orderedSame {
+            return try NSAttributedString(
+                url: url,
+                options: [.documentType: NSAttributedString.DocumentType.rtf],
+                documentAttributes: nil
+            ).string
+        }
+
         var usedEncoding = String.Encoding.utf8
         return try String(contentsOf: url, usedEncoding: &usedEncoding)
     }

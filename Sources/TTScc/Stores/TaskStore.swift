@@ -32,10 +32,12 @@ public final class TaskStore {
     public private(set) var currentSegmentIndex: Int?
     public private(set) var currentProjectID: UUID
     public private(set) var savedProjects: [SavedProject]
+    public private(set) var voicePresets: [VoicePreset]
 
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let recentTaskStore: RecentTaskStore
     @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
+    @ObservationIgnored private let voicePresetStore: VoicePresetStore
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
     @ObservationIgnored private var activeGenerationID: UUID?
     @ObservationIgnored private var generationStartedAt: Date?
@@ -44,7 +46,8 @@ public final class TaskStore {
     public init(
         runner: any PythonJobRunning = PythonJobRunner(),
         recentTaskStore: RecentTaskStore = RecentTaskStore(),
-        projectLibraryStore: ProjectLibraryStore = ProjectLibraryStore()
+        projectLibraryStore: ProjectLibraryStore = ProjectLibraryStore(),
+        voicePresetStore: VoicePresetStore = VoicePresetStore()
     ) {
         self.sourceText = ""
         self.segments = []
@@ -61,13 +64,17 @@ public final class TaskStore {
         self.currentSegmentIndex = nil
         self.currentProjectID = UUID()
         self.savedProjects = []
+        self.voicePresets = []
         self.runner = runner
         self.recentTaskStore = recentTaskStore
         self.projectLibraryStore = projectLibraryStore
+        self.voicePresetStore = voicePresetStore
         refreshSavedProjects()
+        refreshVoicePresets()
     }
 
     public func startNewProject() {
+        cancelActiveGenerationIfNeeded()
         sourceText = ""
         segments = []
         splitSettings = SplitSettings()
@@ -98,8 +105,56 @@ public final class TaskStore {
         }
     }
 
+    public func refreshVoicePresets() {
+        do {
+            voicePresets = try voicePresetStore.loadPresets()
+        } catch {
+            appendLog("Failed to load voice presets: \(error.localizedDescription)")
+            voicePresets = []
+        }
+    }
+
+    @discardableResult
+    public func createVoicePreset(named name: String, sourceAudioURL: URL) throws -> VoicePreset {
+        let preset = try voicePresetStore.create(name: name, sourceAudioURL: sourceAudioURL)
+        refreshVoicePresets()
+        return preset
+    }
+
+    @discardableResult
+    public func updateVoicePreset(_ presetID: UUID, name: String, sourceAudioURL: URL? = nil) throws -> VoicePreset {
+        let oldPreset = voicePresets.first { $0.id == presetID }
+        let preset = try voicePresetStore.update(presetID: presetID, name: name, sourceAudioURL: sourceAudioURL)
+        refreshVoicePresets()
+
+        if generationSettings.voicePath == oldPreset?.audioPath || generationSettings.voicePath == preset.audioPath {
+            generationSettings.voicePath = preset.audioPath
+            saveRecentTask()
+        }
+
+        return preset
+    }
+
+    public func applyVoicePreset(_ presetID: UUID) {
+        guard let preset = voicePresets.first(where: { $0.id == presetID }) else { return }
+        generationSettings.voicePath = preset.audioPath
+        saveRecentTask()
+    }
+
+    public func deleteVoicePreset(_ presetID: UUID) throws {
+        let deletedPreset = voicePresets.first { $0.id == presetID }
+        try voicePresetStore.deletePreset(presetID)
+        refreshVoicePresets()
+
+        if let deletedPreset, generationSettings.voicePath == deletedPreset.audioPath {
+            generationSettings.voicePath = ""
+            saveRecentTask()
+        }
+    }
+
     public func openProject(_ projectID: UUID) throws {
         guard let project = try projectLibraryStore.loadProject(projectID) else { return }
+        cancelActiveGenerationIfNeeded()
         applySnapshot(project.snapshot, restoringInFlightPhase: true)
         currentProjectID = project.id
         selectedStep = .edit
@@ -401,6 +456,12 @@ public final class TaskStore {
         generationStartedAt = nil
         currentSegmentIndex = nil
         isIgnoringGenerationEvents = false
+    }
+
+    private func cancelActiveGenerationIfNeeded() {
+        guard phase == .generatingSegments || phase == .concatenating else { return }
+        runner.cancel()
+        isIgnoringGenerationEvents = true
     }
 
     private func segmentStatus(for ordinal: Int) -> GenerationSegmentProgress.Status {

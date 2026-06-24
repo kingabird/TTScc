@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct GenerateView: View {
     @Bindable var store: TaskStore
     @State private var showAdvanced = false
+    @State private var showVoiceLibrary = false
+    @State private var voiceLibraryStartsWithEditor = false
 
     private var canStart: Bool {
         !isRunning
@@ -27,81 +29,91 @@ struct GenerateView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    pathField(
-                        title: "Voice",
-                        text: $store.generationSettings.voicePath,
-                        buttonTitle: "Choose",
-                        systemImage: "waveform"
-                    ) {
-                        chooseVoice()
-                    }
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeader("音色与输出", detail: "选择克隆音频，保存为常用音色后可在下次生成时直接复用。")
+
+                    voicePresetControls
+
+                    Divider()
 
                     pathField(
-                        title: "Output WAV",
+                        title: "输出文件",
                         text: $store.generationSettings.outputPath,
-                        buttonTitle: "Save As",
+                        buttonTitle: "另存为",
                         systemImage: "square.and.arrow.down"
                     ) {
                         chooseOutput()
                     }
+                }
+                .padding(16)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                }
+
+                VStack(alignment: .leading, spacing: 14) {
+                    sectionHeader("生成设置", detail: "常用参数放在这里，高级参数保持折叠。")
 
                     pathField(
-                        title: "Model Directory",
+                        title: "模型目录",
                         text: $store.generationSettings.modelDirectory,
-                        buttonTitle: "Choose",
+                        buttonTitle: "选择",
                         systemImage: "folder"
                     ) {
                         chooseModelDirectory()
                     }
 
-                    Picker("Device", selection: $store.generationSettings.device) {
-                        Text("mps").tag("mps")
-                        Text("cpu").tag("cpu")
-                        Text("cuda").tag("cuda")
+                    generationParameterRow
+
+                    DisclosureGroup("高级参数", isExpanded: $showAdvanced) {
+                        AdvancedGenerationSettingsView(settings: $store.generationSettings)
+                            .padding(.top, 10)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 260)
                 }
-
-                DisclosureGroup("Advanced Parameters", isExpanded: $showAdvanced) {
-                    AdvancedGenerationSettingsView(settings: $store.generationSettings)
-                        .padding(.top, 10)
-                }
-
-                HStack {
-                    Button {
-                        store.selectedStep = .edit
-                        store.saveRecentTask()
-                    } label: {
-                        Label("上一步", systemImage: "arrow.left")
-                    }
-                    .disabled(isRunning)
-
-                    Button {
-                        store.startGeneration()
-                    } label: {
-                        Label("开始生成", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canStart)
-
-                    Button(role: .cancel) {
-                        store.cancelGeneration()
-                    } label: {
-                        Label("取消", systemImage: "stop.fill")
-                    }
-                    .disabled(!isRunning)
-
-                    Spacer()
+                .padding(16)
+                .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
                 }
 
                 GenerationProgressView(store: store)
+
+                HStack(spacing: 10) {
+                    Spacer()
+
+                    Button {
+                        store.selectedStep = .edit
+                        store.saveRecentTask()
+                    } label: { Text("上一步") }
+                    .disabled(isRunning)
+
+                    Button(role: .cancel) {
+                        store.cancelGeneration()
+                    } label: { Text("取消") }
+                    .disabled(!isRunning)
+
+                    Button {
+                        store.startGeneration()
+                    } label: { Text("开始生成") }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canStart)
+                }
             }
             .padding(24)
         }
         .onChange(of: store.generationSettings) {
             store.saveRecentTask()
+        }
+        .onChange(of: store.splitSettings) {
+            store.saveRecentTask()
+        }
+        .onAppear {
+            store.refreshVoicePresets()
+        }
+        .sheet(isPresented: $showVoiceLibrary) {
+            VoiceLibrarySheet(store: store, startsWithEditor: voiceLibraryStartsWithEditor)
         }
     }
 
@@ -127,10 +139,120 @@ struct GenerateView: View {
         }
     }
 
-    private func chooseVoice() {
-        guard let url = FilePanel.openFile(allowedContentTypes: [.audio, .wav]) else { return }
-        store.generationSettings.voicePath = url.path
-        store.saveRecentTask()
+    private func sectionHeader(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.headline)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var voicePresetControls: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("当前音色")
+                .frame(width: 120, alignment: .leading)
+
+            HStack(spacing: 10) {
+                Image(systemName: currentVoicePreset == nil ? "waveform.circle" : "checkmark.circle.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(currentVoicePreset == nil ? Color.secondary : Color.green)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(currentVoiceTitle)
+                        .font(.headline)
+                    Text(currentVoiceDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer()
+            }
+            .padding(12)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.secondary.opacity(0.14), lineWidth: 1)
+            }
+
+            Button {
+                voiceLibraryStartsWithEditor = false
+                showVoiceLibrary = true
+            } label: {
+                Label("选择音色", systemImage: "rectangle.grid.2x2")
+            }
+
+            Button {
+                voiceLibraryStartsWithEditor = true
+                showVoiceLibrary = true
+            } label: {
+                Label("新建音色", systemImage: "plus")
+            }
+        }
+    }
+
+    private var generationParameterRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 22) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("运算设备")
+                    .frame(width: 120, alignment: .leading)
+                Picker("运算设备", selection: $store.generationSettings.device) {
+                    Text("MPS").tag("mps")
+                    Text("CPU").tag("cpu")
+                    Text("CUDA").tag("cuda")
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("静音间隔")
+                    .foregroundStyle(.secondary)
+                Stepper(value: $store.splitSettings.silenceMilliseconds, in: 0...5000, step: 50) {
+                    TextField("静音间隔", value: $store.splitSettings.silenceMilliseconds, format: .number)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 92)
+                }
+                Text("毫秒")
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+        }
+    }
+
+    private var currentVoicePreset: VoicePreset? {
+        store.voicePresets.first {
+            $0.audioPath == store.generationSettings.voicePath
+        }
+    }
+
+    private var currentVoiceTitle: String {
+        if let currentVoicePreset {
+            return currentVoicePreset.name
+        }
+
+        if !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "未入库音色"
+        }
+
+        return "未选择音色"
+    }
+
+    private var currentVoiceDetail: String {
+        if let currentVoicePreset {
+            return currentVoicePreset.fileName
+        }
+
+        if !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return URL(fileURLWithPath: store.generationSettings.voicePath).lastPathComponent
+        }
+
+        return "请从音色库选择，或新建一个音色"
     }
 
     private func chooseOutput() {
@@ -144,6 +266,7 @@ struct GenerateView: View {
         store.generationSettings.modelDirectory = url.path
         store.saveRecentTask()
     }
+
 }
 
 private struct AdvancedGenerationSettingsView: View {

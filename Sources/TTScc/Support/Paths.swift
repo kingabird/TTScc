@@ -37,6 +37,14 @@ enum AppPaths {
         applicationSupportDirectory.appendingPathComponent("projects.json")
     }
 
+    static var voicePresetsFile: URL {
+        applicationSupportDirectory.appendingPathComponent("voice-presets.json")
+    }
+
+    static var voiceStorageDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent("voices", isDirectory: true)
+    }
+
     private static func findBackendScript(startingAt startURL: URL) -> URL? {
         var current = startURL.standardizedFileURL
         let fileManager = FileManager.default

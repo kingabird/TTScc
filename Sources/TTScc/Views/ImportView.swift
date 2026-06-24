@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct ImportView: View {
     @Bindable var store: TaskStore
     @State private var isDropTargeted = false
-    @State private var isManualInputPresented = false
     @State private var importError: String?
 
     private var rangeIsValid: Bool {
@@ -13,13 +12,17 @@ struct ImportView: View {
             && store.splitSettings.minCharacters > 0
     }
 
+    private var textStatistics: TextStatistics {
+        TextStatistics(text: store.sourceText)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("导入文本")
                         .font(.title2.weight(.semibold))
-                    Text("新建项目，拖拽或打开文本文件后开始拆分。")
+                    Text("拖拽或打开文本文件，也可以直接在下方粘贴编辑。")
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -27,11 +30,6 @@ struct ImportView: View {
                     store.startNewProject()
                 } label: {
                     Label("新建项目", systemImage: "plus")
-                }
-                Button {
-                    isManualInputPresented = true
-                } label: {
-                    Label("输入文本", systemImage: "keyboard")
                 }
                 Button {
                     openTextFile()
@@ -42,41 +40,18 @@ struct ImportView: View {
 
             FileDropZone(
                 hasText: !store.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                preview: sourcePreview,
                 isTargeted: isDropTargeted,
-                openTextFile: openTextFile,
-                inputText: { isManualInputPresented = true }
+                openTextFile: openTextFile
             )
             .onDrop(of: [.fileURL, .plainText], isTargeted: $isDropTargeted) { providers in
                 handleDrop(providers)
             }
 
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 18, verticalSpacing: 12) {
-                GridRow {
-                    Text("最少字符")
-                    Stepper(value: $store.splitSettings.minCharacters, in: 1...5000) {
-                        TextField("最少", value: $store.splitSettings.minCharacters, format: .number)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 96)
-                    }
-                }
-                GridRow {
-                    Text("最多字符")
-                    Stepper(value: $store.splitSettings.maxCharacters, in: 1...10000) {
-                        TextField("最多", value: $store.splitSettings.maxCharacters, format: .number)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 96)
-                    }
-                }
-                GridRow {
-                    Text("静音毫秒")
-                    Stepper(value: $store.splitSettings.silenceMilliseconds, in: 0...5000, step: 50) {
-                        TextField("静音", value: $store.splitSettings.silenceMilliseconds, format: .number)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 96)
-                    }
-                }
-            }
+            SeparatorLabel("或")
+
+            SourceTextEditor(text: $store.sourceText, statistics: textStatistics)
+
+            SplitSettingsPanel(settings: $store.splitSettings)
 
             if !rangeIsValid {
                 Label("最多字符必须大于或等于最少字符。", systemImage: "exclamationmark.triangle")
@@ -97,9 +72,7 @@ struct ImportView: View {
                 Spacer()
                 Button {
                     store.splitSourceText()
-                } label: {
-                    Label("下一步", systemImage: "arrow.right")
-                }
+                } label: { Text("下一步") }
                 .buttonStyle(.borderedProminent)
                 .disabled(store.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !rangeIsValid)
             }
@@ -111,21 +84,6 @@ struct ImportView: View {
         .onChange(of: store.splitSettings) {
             store.saveRecentTask()
         }
-        .sheet(isPresented: $isManualInputPresented) {
-            ManualTextInputSheet(sourceText: $store.sourceText) {
-                store.saveRecentTask()
-                isManualInputPresented = false
-            }
-        }
-    }
-
-    private var sourcePreview: String {
-        let trimmed = store.sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        return trimmed
-            .split(whereSeparator: \.isNewline)
-            .prefix(3)
-            .joined(separator: "\n")
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -157,7 +115,7 @@ struct ImportView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.plainText, .text]
+        panel.allowedContentTypes = [.plainText, .text, .rtf]
 
         guard panel.runModal() == .OK,
               let url = panel.url
@@ -189,87 +147,130 @@ struct ImportView: View {
 
 private struct FileDropZone: View {
     let hasText: Bool
-    let preview: String
     let isTargeted: Bool
     let openTextFile: () -> Void
-    let inputText: () -> Void
 
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor))
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(
-                        isTargeted ? Color.accentColor : Color.secondary.opacity(0.28),
-                        style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: [7, 6])
-                    )
+        Button(action: openTextFile) {
+            VStack(spacing: 12) {
+                Image(systemName: hasText ? "doc.text.fill" : "arrow.down.doc")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
 
-                VStack(spacing: 14) {
-                    Image(systemName: hasText ? "doc.text.fill" : "arrow.down.doc")
-                        .font(.system(size: 42, weight: .semibold))
-                        .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
-
-                    VStack(spacing: 6) {
-                        Text(hasText ? "文本已导入" : "拖拽文本文件到这里")
-                            .font(.headline)
-                        Text(hasText ? "可以继续替换文件，或直接进入下一步拆分。" : "支持 .txt、.md 以及系统可识别的文本文件。")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if hasText {
-                        Text(preview)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                    }
-
-                    HStack(spacing: 10) {
-                        Button(action: openTextFile) {
-                            Label("打开文本", systemImage: "folder")
-                        }
-                        .buttonStyle(.borderedProminent)
-
-                        Button(action: inputText) {
-                            Label("输入文本", systemImage: "keyboard")
-                        }
-                    }
+                VStack(spacing: 5) {
+                    Text(hasText ? "替换文本文件" : "拖拽文本文件到这里")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text("支持 .txt、.md、.rtf，也可以点击打开文件")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(28)
             }
-            .frame(minHeight: 260)
+            .frame(maxWidth: .infinity, minHeight: 150)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(
+                    isTargeted ? Color.accentColor : Color.secondary.opacity(0.26),
+                    style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: [7, 6])
+                )
         }
     }
 }
 
-private struct ManualTextInputSheet: View {
-    @Binding var sourceText: String
-    let done: () -> Void
+private struct SeparatorLabel: View {
+    let title: String
+
+    init(_ title: String) {
+        self.title = title
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("输入文本")
-                        .font(.title3.weight(.semibold))
-                    Text("粘贴或手动输入要拆分的文本。")
-                        .foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            Rectangle()
+                .fill(Color.secondary.opacity(0.18))
+                .frame(height: 1)
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+            Rectangle()
+                .fill(Color.secondary.opacity(0.18))
+                .frame(height: 1)
+        }
+    }
+}
+
+private struct SourceTextEditor: View {
+    @Binding var text: String
+    let statistics: TextStatistics
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $text)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(12)
+                    .frame(minHeight: 210)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                    }
+
+                if text.isEmpty {
+                    Text("在此粘贴文本内容，或先从上方导入文件...")
+                        .font(.body)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 20)
+                        .allowsHitTesting(false)
                 }
-                Spacer()
-                Button("完成", action: done)
-                    .buttonStyle(.borderedProminent)
             }
 
-            TextEditor(text: $sourceText)
-                .font(.body)
-                .scrollContentBackground(.hidden)
-                .padding(10)
-                .background(.quaternary.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
-                .frame(minWidth: 560, minHeight: 360)
+            Text("\(statistics.characterCount) 字符 / \(statistics.sentenceCount) 条句子")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
-        .padding(20)
+    }
+}
+
+private struct SplitSettingsPanel: View {
+    @Binding var settings: SplitSettings
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Text("拆分设置")
+                .font(.headline)
+                .frame(width: 76, alignment: .leading)
+
+            settingStepper(title: "最少字符", value: $settings.minCharacters, range: 1...5000)
+            settingStepper(title: "最多字符", value: $settings.maxCharacters, range: 1...10000)
+            Spacer()
+        }
+        .padding(14)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        }
+    }
+
+    private func settingStepper(title: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .foregroundStyle(.secondary)
+            Stepper(value: value, in: range) {
+                TextField(title, value: value, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 88)
+            }
+        }
     }
 }

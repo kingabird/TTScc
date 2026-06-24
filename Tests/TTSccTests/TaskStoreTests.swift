@@ -84,6 +84,21 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertTrue(try projectLibraryStore.loadProjects().isEmpty)
     }
 
+    func testStartingNewProjectCancelsRunningGeneration() {
+        let runner = FakePythonJobRunner()
+        let store = TaskStore(runner: runner)
+        store.segments = [Segment(text: "第一段。")]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.generationSettings.outputPath = "/tmp/output.wav"
+        store.startGeneration()
+
+        store.startNewProject()
+
+        XCTAssertEqual(runner.cancelCount, 1)
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(store.selectedStep, .import)
+    }
+
     func testOpenExistingProjectRestoresSnapshotAndMovesToEditStep() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let projectID = UUID()
@@ -117,6 +132,134 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedStep, .edit)
         XCTAssertEqual(store.phase, .completed)
         XCTAssertEqual(store.finalOutputPath, "/tmp/final.wav")
+    }
+
+    func testOpeningExistingProjectCancelsRunningGeneration() throws {
+        let runner = FakePythonJobRunner()
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let projectID = UUID()
+        try projectLibraryStore.upsert(
+            projectID: projectID,
+            snapshot: RecentTaskSnapshot(
+                sourceText: "历史项目",
+                segments: [Segment(text: "历史分段")],
+                splitSettings: SplitSettings(),
+                generationSettings: GenerationSettings(),
+                selectedStep: .edit,
+                phase: .idle
+            )
+        )
+        let store = TaskStore(
+            runner: runner,
+            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
+            projectLibraryStore: projectLibraryStore
+        )
+        store.segments = [Segment(text: "当前分段")]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.generationSettings.outputPath = "/tmp/output.wav"
+        store.startGeneration()
+
+        try store.openProject(projectID)
+
+        XCTAssertEqual(runner.cancelCount, 1)
+        XCTAssertEqual(store.currentProjectID, projectID)
+        XCTAssertEqual(store.sourceText, "历史项目")
+    }
+
+    func testCreateVoicePresetStoresManagedVoicePath() throws {
+        let sourceURL = try temporaryAudioFile(named: "voice.wav")
+        let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        let store = TaskStore(
+            runner: FakePythonJobRunner(),
+            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
+            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            voicePresetStore: voicePresetStore
+        )
+
+        let preset = try store.createVoicePreset(named: "旁白", sourceAudioURL: sourceURL)
+
+        XCTAssertEqual(preset.name, "旁白")
+        XCTAssertNotEqual(preset.audioPath, sourceURL.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: preset.audioPath))
+        XCTAssertEqual(store.voicePresets.map(\.id), [preset.id])
+        XCTAssertEqual(store.voicePresets.map(\.name), ["旁白"])
+        XCTAssertEqual(store.voicePresets.map(\.audioPath), [preset.audioPath])
+    }
+
+    func testApplyVoicePresetUpdatesGenerationVoicePathAndSavesRecentTask() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "voice.wav"))
+        let store = TaskStore(
+            runner: FakePythonJobRunner(),
+            recentTaskStore: recentTaskStore,
+            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            voicePresetStore: voicePresetStore
+        )
+
+        store.applyVoicePreset(preset.id)
+
+        XCTAssertEqual(store.generationSettings.voicePath, preset.audioPath)
+        XCTAssertEqual(try recentTaskStore.load()?.generationSettings.voicePath, preset.audioPath)
+    }
+
+    func testUpdateVoicePresetRefreshesCurrentVoicePathWhenCurrentPresetChangesAudio() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "old.wav"))
+        let store = TaskStore(
+            runner: FakePythonJobRunner(),
+            recentTaskStore: recentTaskStore,
+            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            voicePresetStore: voicePresetStore
+        )
+        store.applyVoicePreset(preset.id)
+
+        let updated = try store.updateVoicePreset(
+            preset.id,
+            name: "新旁白",
+            sourceAudioURL: temporaryAudioFile(named: "new.wav")
+        )
+
+        XCTAssertEqual(store.generationSettings.voicePath, updated.audioPath)
+        XCTAssertEqual(try recentTaskStore.load()?.generationSettings.voicePath, updated.audioPath)
+    }
+
+    func testDeleteVoicePresetRefreshesPresetList() throws {
+        let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        let kept = try voicePresetStore.create(name: "保留", sourceAudioURL: temporaryAudioFile(named: "kept.wav"))
+        let deleted = try voicePresetStore.create(name: "删除", sourceAudioURL: temporaryAudioFile(named: "deleted.wav"))
+        let store = TaskStore(
+            runner: FakePythonJobRunner(),
+            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
+            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            voicePresetStore: voicePresetStore
+        )
+
+        try store.deleteVoicePreset(deleted.id)
+
+        XCTAssertEqual(store.voicePresets.map(\.id), [kept.id])
+        XCTAssertEqual(store.voicePresets.map(\.name), ["保留"])
+        XCTAssertEqual(store.voicePresets.map(\.audioPath), [kept.audioPath])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: deleted.audioPath))
+    }
+
+    func testDeletingCurrentVoicePresetClearsGenerationVoicePath() throws {
+        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "voice.wav"))
+        let store = TaskStore(
+            runner: FakePythonJobRunner(),
+            recentTaskStore: recentTaskStore,
+            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            voicePresetStore: voicePresetStore
+        )
+        store.applyVoicePreset(preset.id)
+
+        try store.deleteVoicePreset(preset.id)
+
+        XCTAssertEqual(store.generationSettings.voicePath, "")
+        XCTAssertEqual(try recentTaskStore.load()?.generationSettings.voicePath, "")
     }
 
     func testDeleteProjectRemovesItFromSavedProjects() throws {
@@ -422,11 +565,29 @@ final class TaskStoreTests: XCTestCase {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
             .appendingPathComponent("projects.json")
     }
+
+    private func temporaryVoicePresetURL() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("voice-presets.json")
+    }
+
+    private func temporaryAudioFile(named fileName: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(fileName)
+        try Data("audio".utf8).write(to: url)
+        return url
+    }
 }
 
 private final class FakePythonJobRunner: PythonJobRunning {
     private(set) var startedSegments: [Segment] = []
     private(set) var eventHandlers: [@MainActor (JobEvent) -> Void] = []
+    private(set) var cancelCount = 0
 
     func start(
         segments: [Segment],
@@ -441,7 +602,9 @@ private final class FakePythonJobRunner: PythonJobRunning {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
-    func cancel() { }
+    func cancel() {
+        cancelCount += 1
+    }
 }
 
 private final class ThrowingPythonJobRunner: PythonJobRunning {

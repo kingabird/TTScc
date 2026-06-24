@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SegmentEditorView: View {
     @Bindable var store: TaskStore
+    var showsPreviousButton = true
 
     private var nonEmptySegmentCount: Int {
         store.segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
@@ -45,21 +46,19 @@ struct SegmentEditorView: View {
             }
 
             HStack {
-                Button {
-                    store.selectedStep = .import
-                    store.saveRecentTask()
-                } label: {
-                    Label("上一步", systemImage: "arrow.left")
-                }
-
                 Spacer()
+
+                if showsPreviousButton {
+                    Button {
+                        store.selectedStep = .import
+                        store.saveRecentTask()
+                    } label: { Text("上一步") }
+                }
 
                 Button {
                     store.selectedStep = .generate
                     store.saveRecentTask()
-                } label: {
-                    Label("下一步", systemImage: "arrow.right")
-                }
+                } label: { Text("下一步") }
                 .buttonStyle(.borderedProminent)
                 .disabled(!hasGeneratableSegments)
             }
