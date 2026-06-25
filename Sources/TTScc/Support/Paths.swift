@@ -29,10 +29,6 @@ enum AppPaths {
         return base.appendingPathComponent("TTScc", isDirectory: true)
     }
 
-    static var recentTaskFile: URL {
-        applicationSupportDirectory.appendingPathComponent("recent-task.json")
-    }
-
     static var projectLibraryFile: URL {
         applicationSupportDirectory.appendingPathComponent("projects.json")
     }

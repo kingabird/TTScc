@@ -60,7 +60,7 @@ final class ProjectLibraryStoreTests: XCTestCase {
         )
         try store.upsert(
             projectID: segmentID,
-            snapshot: RecentTaskSnapshot(
+            snapshot: ProjectSnapshot(
                 sourceText: "",
                 segments: [Segment(text: "  分段标题  ")],
                 splitSettings: SplitSettings(),
@@ -76,8 +76,8 @@ final class ProjectLibraryStoreTests: XCTestCase {
         XCTAssertEqual(projects.map(\.title), ["第一行标题", "分段标题"])
     }
 
-    private func snapshot(sourceText: String) -> RecentTaskSnapshot {
-        RecentTaskSnapshot(
+    private func snapshot(sourceText: String) -> ProjectSnapshot {
+        ProjectSnapshot(
             sourceText: sourceText,
             segments: [Segment(text: sourceText)],
             splitSettings: SplitSettings(),

@@ -3,7 +3,7 @@ import XCTest
 
 final class TaskStoreTests: XCTestCase {
     func testSplittingNewTextClearsPreviousGenerationResult() {
-        let store = TaskStore(runner: FakePythonJobRunner())
+        let store = makeStore(runner: FakePythonJobRunner())
         store.sourceText = "第一段。"
         store.phase = .completed
         store.completedSegments = 2
@@ -22,47 +22,16 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertTrue(store.logs.isEmpty)
     }
 
-    func testRestoreCompletedRecentTaskRestoresOutputAndProgress() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
-        try recentTaskStore.save(
-            RecentTaskSnapshot(
-                sourceText: "正文",
-                segments: [Segment(text: "第一段。")],
-                splitSettings: SplitSettings(),
-                generationSettings: GenerationSettings(),
-                selectedStep: .generate,
-                phase: .completed,
-                completedSegments: 1,
-                totalSegments: 1,
-                currentSegmentPreview: "第一段。",
-                finalOutputPath: "/tmp/final.wav",
-                errorMessage: nil,
-                logs: ["Generated: /tmp/final.wav"]
-            )
-        )
-        let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
-
-        store.restoreRecentTask()
-
-        XCTAssertEqual(store.phase, .completed)
-        XCTAssertEqual(store.completedSegments, 1)
-        XCTAssertEqual(store.totalSegments, 1)
-        XCTAssertEqual(store.currentSegmentPreview, "第一段。")
-        XCTAssertEqual(store.finalOutputPath, "/tmp/final.wav")
-        XCTAssertEqual(store.logs, ["Generated: /tmp/final.wav"])
-    }
-
-    func testSavingRecentTaskUpsertsCurrentProjectIntoLibrary() throws {
+    func testSavingCurrentProjectUpsertsCurrentProjectIntoLibrary() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: projectLibraryStore
         )
         store.sourceText = "项目第一行\n第二行"
         store.segments = [Segment(text: "项目第一行")]
 
-        store.saveRecentTask()
+        store.saveCurrentProject()
 
         let projects = try projectLibraryStore.loadProjects()
         XCTAssertEqual(projects.count, 1)
@@ -73,9 +42,8 @@ final class TaskStoreTests: XCTestCase {
 
     func testEmptyNewProjectDoesNotAppearInProjectLibrary() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: projectLibraryStore
         )
 
@@ -86,7 +54,7 @@ final class TaskStoreTests: XCTestCase {
 
     func testStartingNewProjectCancelsRunningGeneration() {
         let runner = FakePythonJobRunner()
-        let store = TaskStore(runner: runner)
+        let store = makeStore(runner: runner)
         store.segments = [Segment(text: "第一段。")]
         store.generationSettings.voicePath = "/tmp/voice.wav"
         store.generationSettings.outputPath = "/tmp/output.wav"
@@ -104,7 +72,7 @@ final class TaskStoreTests: XCTestCase {
         let projectID = UUID()
         try projectLibraryStore.upsert(
             projectID: projectID,
-            snapshot: RecentTaskSnapshot(
+            snapshot: ProjectSnapshot(
                 sourceText: "历史项目",
                 segments: [Segment(text: "历史分段")],
                 splitSettings: SplitSettings(),
@@ -118,9 +86,8 @@ final class TaskStoreTests: XCTestCase {
             ),
             updatedAt: Date(timeIntervalSince1970: 100)
         )
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: projectLibraryStore
         )
 
@@ -140,7 +107,7 @@ final class TaskStoreTests: XCTestCase {
         let projectID = UUID()
         try projectLibraryStore.upsert(
             projectID: projectID,
-            snapshot: RecentTaskSnapshot(
+            snapshot: ProjectSnapshot(
                 sourceText: "历史项目",
                 segments: [Segment(text: "历史分段")],
                 splitSettings: SplitSettings(),
@@ -149,9 +116,8 @@ final class TaskStoreTests: XCTestCase {
                 phase: .idle
             )
         )
-        let store = TaskStore(
+        let store = makeStore(
             runner: runner,
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: projectLibraryStore
         )
         store.segments = [Segment(text: "当前分段")]
@@ -169,9 +135,8 @@ final class TaskStoreTests: XCTestCase {
     func testCreateVoicePresetStoresManagedVoicePath() throws {
         let sourceURL = try temporaryAudioFile(named: "voice.wav")
         let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
             voicePresetStore: voicePresetStore
         )
@@ -186,33 +151,33 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.voicePresets.map(\.audioPath), [preset.audioPath])
     }
 
-    func testApplyVoicePresetUpdatesGenerationVoicePathAndSavesRecentTask() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+    func testApplyVoicePresetUpdatesGenerationVoicePathAndSavesCurrentProject() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
         let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "voice.wav"))
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: recentTaskStore,
-            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            projectLibraryStore: projectLibraryStore,
             voicePresetStore: voicePresetStore
         )
+        store.sourceText = "正文"
 
         store.applyVoicePreset(preset.id)
 
         XCTAssertEqual(store.generationSettings.voicePath, preset.audioPath)
-        XCTAssertEqual(try recentTaskStore.load()?.generationSettings.voicePath, preset.audioPath)
+        XCTAssertEqual(try projectLibraryStore.loadProjects().first?.snapshot.generationSettings.voicePath, preset.audioPath)
     }
 
     func testUpdateVoicePresetRefreshesCurrentVoicePathWhenCurrentPresetChangesAudio() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
         let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "old.wav"))
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: recentTaskStore,
-            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            projectLibraryStore: projectLibraryStore,
             voicePresetStore: voicePresetStore
         )
+        store.sourceText = "正文"
         store.applyVoicePreset(preset.id)
 
         let updated = try store.updateVoicePreset(
@@ -222,16 +187,15 @@ final class TaskStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(store.generationSettings.voicePath, updated.audioPath)
-        XCTAssertEqual(try recentTaskStore.load()?.generationSettings.voicePath, updated.audioPath)
+        XCTAssertEqual(try projectLibraryStore.loadProjects().first?.snapshot.generationSettings.voicePath, updated.audioPath)
     }
 
     func testDeleteVoicePresetRefreshesPresetList() throws {
         let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
         let kept = try voicePresetStore.create(name: "保留", sourceAudioURL: temporaryAudioFile(named: "kept.wav"))
         let deleted = try voicePresetStore.create(name: "删除", sourceAudioURL: temporaryAudioFile(named: "deleted.wav"))
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
             voicePresetStore: voicePresetStore
         )
@@ -245,28 +209,28 @@ final class TaskStoreTests: XCTestCase {
     }
 
     func testDeletingCurrentVoicePresetClearsGenerationVoicePath() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
         let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "voice.wav"))
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: recentTaskStore,
-            projectLibraryStore: ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            projectLibraryStore: projectLibraryStore,
             voicePresetStore: voicePresetStore
         )
+        store.sourceText = "正文"
         store.applyVoicePreset(preset.id)
 
         try store.deleteVoicePreset(preset.id)
 
         XCTAssertEqual(store.generationSettings.voicePath, "")
-        XCTAssertEqual(try recentTaskStore.load()?.generationSettings.voicePath, "")
+        XCTAssertEqual(try projectLibraryStore.loadProjects().first?.snapshot.generationSettings.voicePath, "")
     }
 
     func testDeleteProjectRemovesItFromSavedProjects() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let deletedID = UUID()
         let keptID = UUID()
-        try projectLibraryStore.upsert(projectID: deletedID, snapshot: RecentTaskSnapshot(
+        try projectLibraryStore.upsert(projectID: deletedID, snapshot: ProjectSnapshot(
             sourceText: "要删除",
             segments: [Segment(text: "要删除")],
             splitSettings: SplitSettings(),
@@ -274,7 +238,7 @@ final class TaskStoreTests: XCTestCase {
             selectedStep: .edit,
             phase: .idle
         ))
-        try projectLibraryStore.upsert(projectID: keptID, snapshot: RecentTaskSnapshot(
+        try projectLibraryStore.upsert(projectID: keptID, snapshot: ProjectSnapshot(
             sourceText: "要保留",
             segments: [Segment(text: "要保留")],
             splitSettings: SplitSettings(),
@@ -282,9 +246,8 @@ final class TaskStoreTests: XCTestCase {
             selectedStep: .edit,
             phase: .idle
         ))
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: projectLibraryStore
         )
 
@@ -296,7 +259,7 @@ final class TaskStoreTests: XCTestCase {
     func testDeletingCurrentProjectStartsFreshImportProject() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let projectID = UUID()
-        try projectLibraryStore.upsert(projectID: projectID, snapshot: RecentTaskSnapshot(
+        try projectLibraryStore.upsert(projectID: projectID, snapshot: ProjectSnapshot(
             sourceText: "当前项目",
             segments: [Segment(text: "当前项目")],
             splitSettings: SplitSettings(),
@@ -304,9 +267,8 @@ final class TaskStoreTests: XCTestCase {
             selectedStep: .edit,
             phase: .idle
         ))
-        let store = TaskStore(
+        let store = makeStore(
             runner: FakePythonJobRunner(),
-            recentTaskStore: RecentTaskStore(fileURL: temporaryRecentTaskURL()),
             projectLibraryStore: projectLibraryStore
         )
         try store.openProject(projectID)
@@ -323,7 +285,7 @@ final class TaskStoreTests: XCTestCase {
     @MainActor
     func testQueuedEventFromCancelledGenerationDoesNotApplyToNextGeneration() {
         let runner = FakePythonJobRunner()
-        let store = TaskStore(runner: runner)
+        let store = makeStore(runner: runner)
         store.segments = [Segment(text: "第一段。")]
         store.generationSettings.voicePath = "/tmp/voice.wav"
         store.generationSettings.outputPath = "/tmp/output.wav"
@@ -339,9 +301,9 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertNil(store.finalOutputPath)
     }
 
-    func testSynchronousRunnerStartFailureSavesRecentFailedState() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
-        let store = TaskStore(runner: ThrowingPythonJobRunner(), recentTaskStore: recentTaskStore)
+    func testSynchronousRunnerStartFailureSavesFailedProjectState() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(runner: ThrowingPythonJobRunner(), projectLibraryStore: projectLibraryStore)
         store.sourceText = "正文"
         store.segments = [Segment(text: "第一段。")]
         store.generationSettings.voicePath = "/tmp/voice.wav"
@@ -349,26 +311,26 @@ final class TaskStoreTests: XCTestCase {
 
         store.startGeneration()
 
-        let snapshot = try XCTUnwrap(recentTaskStore.load())
+        let snapshot = try XCTUnwrap(projectLibraryStore.loadProjects().first?.snapshot)
         XCTAssertEqual(store.phase, .failed)
         XCTAssertEqual(snapshot.phase, .failed)
     }
 
-    func testJobFailedEventSavesRecentFailedState() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
-        let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+    func testJobFailedEventSavesFailedProjectState() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(runner: FakePythonJobRunner(), projectLibraryStore: projectLibraryStore)
         store.sourceText = "正文"
         store.segments = [Segment(text: "第一段。")]
 
         store.apply(JobEvent(type: "job_failed", message: "backend failed"))
 
-        let snapshot = try XCTUnwrap(recentTaskStore.load())
+        let snapshot = try XCTUnwrap(projectLibraryStore.loadProjects().first?.snapshot)
         XCTAssertEqual(snapshot.phase, .failed)
     }
 
-    func testCancelGenerationSavesRecentCancelledState() throws {
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
-        let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+    func testCancelGenerationSavesCancelledProjectState() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(runner: FakePythonJobRunner(), projectLibraryStore: projectLibraryStore)
         store.segments = [Segment(text: "第一段。")]
         store.generationSettings.voicePath = "/tmp/voice.wav"
         store.generationSettings.outputPath = "/tmp/output.wav"
@@ -376,13 +338,13 @@ final class TaskStoreTests: XCTestCase {
         store.startGeneration()
         store.cancelGeneration()
 
-        let snapshot = try XCTUnwrap(recentTaskStore.load())
+        let snapshot = try XCTUnwrap(projectLibraryStore.loadProjects().first?.snapshot)
         XCTAssertEqual(snapshot.phase, .cancelled)
     }
 
     func testGenerationEventsAfterCancelDoNotChangeCancelledState() {
         let runner = FakePythonJobRunner()
-        let store = TaskStore(runner: runner)
+        let store = makeStore(runner: runner)
         store.segments = [
             Segment(text: "第一段。"),
             Segment(text: "第二段。")
@@ -412,13 +374,15 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
-    func testRestoreNormalizesInFlightGenerationPhases() throws {
+    func testOpenExistingProjectNormalizesInFlightGenerationPhases() throws {
         let phases: [GenerationPhase] = [.splitting, .generatingSegments, .concatenating]
 
         for phase in phases {
-            let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
-            try recentTaskStore.save(
-                RecentTaskSnapshot(
+            let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+            let projectID = UUID()
+            try projectLibraryStore.upsert(
+                projectID: projectID,
+                snapshot: ProjectSnapshot(
                     sourceText: "正文",
                     segments: [Segment(text: "第一段。")],
                     splitSettings: SplitSettings(),
@@ -427,9 +391,9 @@ final class TaskStoreTests: XCTestCase {
                     phase: phase
                 )
             )
-            let store = TaskStore(runner: FakePythonJobRunner(), recentTaskStore: recentTaskStore)
+            let store = makeStore(runner: FakePythonJobRunner(), projectLibraryStore: projectLibraryStore)
 
-            store.restoreRecentTask()
+            try store.openProject(projectID)
 
             XCTAssertNotEqual(store.phase, .generatingSegments)
             XCTAssertNotEqual(store.phase, .concatenating)
@@ -439,8 +403,7 @@ final class TaskStoreTests: XCTestCase {
 
     func testSegmentCompletedPreviewUsesFilteredGenerationSegments() throws {
         let runner = FakePythonJobRunner()
-        let recentTaskStore = RecentTaskStore(fileURL: temporaryRecentTaskURL())
-        let store = TaskStore(runner: runner, recentTaskStore: recentTaskStore)
+        let store = makeStore(runner: runner)
         store.segments = [
             Segment(text: ""),
             Segment(text: "第一段。"),
@@ -467,7 +430,7 @@ final class TaskStoreTests: XCTestCase {
     }
 
     func testSegmentCompletedEventsUseOneBasedBackendIndexes() {
-        let store = TaskStore()
+        let store = makeStore()
         store.segments = [
             Segment(text: "第一段。"),
             Segment(text: "第二段。")
@@ -486,7 +449,7 @@ final class TaskStoreTests: XCTestCase {
     }
 
     func testSegmentStartedUpdatesCurrentPreviewWithoutAdvancingCompletedCount() {
-        let store = TaskStore()
+        let store = makeStore()
         store.segments = [
             Segment(text: "第一段。"),
             Segment(text: "第二段。")
@@ -502,7 +465,7 @@ final class TaskStoreTests: XCTestCase {
     }
 
     func testGenerationLogsKeepOnlyKeyEventsAndTotalDuration() {
-        let store = TaskStore()
+        let store = makeStore()
         store.segments = [
             Segment(text: "第一段。"),
             Segment(text: "第二段。")
@@ -524,7 +487,7 @@ final class TaskStoreTests: XCTestCase {
     }
 
     func testStartGenerationShowsModelStartupMessageImmediately() {
-        let store = TaskStore(runner: FakePythonJobRunner())
+        let store = makeStore(runner: FakePythonJobRunner())
         store.segments = [Segment(text: "第一段。")]
         store.generationSettings.voicePath = "/tmp/voice.wav"
         store.generationSettings.outputPath = "/tmp/output.wav"
@@ -535,7 +498,7 @@ final class TaskStoreTests: XCTestCase {
     }
 
     func testGenerationSegmentProgressesTrackCurrentAndCompletedSegments() {
-        let store = TaskStore()
+        let store = makeStore()
         store.segments = [
             Segment(text: "第一段。"),
             Segment(text: "第二段。")
@@ -554,10 +517,16 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.generationSegmentProgresses.map(\.progress), [1, nil])
     }
 
-    private func temporaryRecentTaskURL() -> URL {
-        FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            .appendingPathComponent("recent-task.json")
+    private func makeStore(
+        runner: any PythonJobRunning = FakePythonJobRunner(),
+        projectLibraryStore: ProjectLibraryStore? = nil,
+        voicePresetStore: VoicePresetStore? = nil
+    ) -> TaskStore {
+        TaskStore(
+            runner: runner,
+            projectLibraryStore: projectLibraryStore ?? ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
+            voicePresetStore: voicePresetStore ?? VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        )
     }
 
     private func temporaryProjectLibraryURL() -> URL {

@@ -79,10 +79,10 @@ struct ImportView: View {
         }
         .padding(24)
         .onChange(of: store.sourceText) {
-            store.saveRecentTask()
+            store.saveCurrentProject()
         }
         .onChange(of: store.splitSettings) {
-            store.saveRecentTask()
+            store.saveCurrentProject()
         }
     }
 
@@ -141,7 +141,7 @@ struct ImportView: View {
     private func applyImportedText(_ text: String) {
         store.sourceText = text
         importError = nil
-        store.saveRecentTask()
+        store.saveCurrentProject()
     }
 }
 

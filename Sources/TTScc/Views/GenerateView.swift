@@ -85,7 +85,7 @@ struct GenerateView: View {
 
                     Button {
                         store.selectedStep = .edit
-                        store.saveRecentTask()
+                        store.saveCurrentProject()
                     } label: { Text("上一步") }
                     .disabled(isRunning)
 
@@ -104,10 +104,10 @@ struct GenerateView: View {
             .padding(24)
         }
         .onChange(of: store.generationSettings) {
-            store.saveRecentTask()
+            store.saveCurrentProject()
         }
         .onChange(of: store.splitSettings) {
-            store.saveRecentTask()
+            store.saveCurrentProject()
         }
         .onAppear {
             store.refreshVoicePresets()
@@ -258,13 +258,13 @@ struct GenerateView: View {
     private func chooseOutput() {
         guard let url = FilePanel.saveWAV(defaultName: "ttscc-output.wav") else { return }
         store.generationSettings.outputPath = url.path
-        store.saveRecentTask()
+        store.saveCurrentProject()
     }
 
     private func chooseModelDirectory() {
         guard let url = FilePanel.openDirectory() else { return }
         store.generationSettings.modelDirectory = url.path
-        store.saveRecentTask()
+        store.saveCurrentProject()
     }
 
 }

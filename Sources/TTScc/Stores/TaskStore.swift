@@ -35,7 +35,6 @@ public final class TaskStore {
     public private(set) var voicePresets: [VoicePreset]
 
     @ObservationIgnored private let runner: any PythonJobRunning
-    @ObservationIgnored private let recentTaskStore: RecentTaskStore
     @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
     @ObservationIgnored private let voicePresetStore: VoicePresetStore
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
@@ -45,7 +44,6 @@ public final class TaskStore {
 
     public init(
         runner: any PythonJobRunning = PythonJobRunner(),
-        recentTaskStore: RecentTaskStore = RecentTaskStore(),
         projectLibraryStore: ProjectLibraryStore = ProjectLibraryStore(),
         voicePresetStore: VoicePresetStore = VoicePresetStore()
     ) {
@@ -66,7 +64,6 @@ public final class TaskStore {
         self.savedProjects = []
         self.voicePresets = []
         self.runner = runner
-        self.recentTaskStore = recentTaskStore
         self.projectLibraryStore = projectLibraryStore
         self.voicePresetStore = voicePresetStore
         refreshSavedProjects()
@@ -93,7 +90,7 @@ public final class TaskStore {
         activeGenerationID = nil
         generationStartedAt = nil
         isIgnoringGenerationEvents = false
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public func refreshSavedProjects() {
@@ -129,7 +126,7 @@ public final class TaskStore {
 
         if generationSettings.voicePath == oldPreset?.audioPath || generationSettings.voicePath == preset.audioPath {
             generationSettings.voicePath = preset.audioPath
-            saveRecentTask()
+            saveCurrentProject()
         }
 
         return preset
@@ -138,7 +135,7 @@ public final class TaskStore {
     public func applyVoicePreset(_ presetID: UUID) {
         guard let preset = voicePresets.first(where: { $0.id == presetID }) else { return }
         generationSettings.voicePath = preset.audioPath
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public func deleteVoicePreset(_ presetID: UUID) throws {
@@ -148,7 +145,7 @@ public final class TaskStore {
 
         if let deletedPreset, generationSettings.voicePath == deletedPreset.audioPath {
             generationSettings.voicePath = ""
-            saveRecentTask()
+            saveCurrentProject()
         }
     }
 
@@ -162,7 +159,7 @@ public final class TaskStore {
         activeGenerationID = nil
         currentSegmentIndex = nil
         isIgnoringGenerationEvents = false
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public func deleteProject(_ projectID: UUID) throws {
@@ -187,7 +184,7 @@ public final class TaskStore {
             resetGenerationResult()
             selectedStep = .edit
             phase = .idle
-            saveRecentTask()
+            saveCurrentProject()
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
@@ -203,20 +200,20 @@ public final class TaskStore {
             segments.append(newSegment)
         }
         resetGenerationResult()
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public func deleteSegments(at offsets: IndexSet) {
         segments.remove(atOffsets: offsets)
         resetGenerationResult()
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public func updateSegment(_ segmentID: Segment.ID, text: String) {
         guard let index = segments.firstIndex(where: { $0.id == segmentID }) else { return }
         segments[index].text = text
         resetGenerationResult()
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public func startGeneration() {
@@ -252,7 +249,7 @@ public final class TaskStore {
         isIgnoringGenerationEvents = false
         phase = .generatingSegments
         selectedStep = .generate
-        saveRecentTask()
+        saveCurrentProject()
 
         do {
             try runner.start(
@@ -270,7 +267,7 @@ public final class TaskStore {
             activeGenerationID = nil
             currentSegmentIndex = nil
             generationStartedAt = nil
-            saveRecentTask()
+            saveCurrentProject()
         }
     }
 
@@ -282,7 +279,7 @@ public final class TaskStore {
         generationStartedAt = nil
         currentSegmentIndex = nil
         isIgnoringGenerationEvents = true
-        saveRecentTask()
+        saveCurrentProject()
     }
 
     public var generationSegmentProgresses: [GenerationSegmentProgress] {
@@ -342,12 +339,12 @@ public final class TaskStore {
             currentSegmentIndex = completedSegments >= totalSegments ? nil : event.index
             currentSegmentPreview = segmentPreview(for: event.index)
             appendLog("完成第 \(completedSegments) / \(max(totalSegments, completedSegments)) 段")
-            saveRecentTask()
+            saveCurrentProject()
         case "concat_started":
             phase = .concatenating
             currentSegmentIndex = nil
             appendLog("开始合并音频")
-            saveRecentTask()
+            saveCurrentProject()
         case "job_completed":
             phase = .completed
             finalOutputPath = event.output
@@ -356,7 +353,7 @@ public final class TaskStore {
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
-            saveRecentTask()
+            saveCurrentProject()
         case "job_failed":
             phase = .failed
             errorMessage = event.message
@@ -365,7 +362,7 @@ public final class TaskStore {
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
-            saveRecentTask()
+            saveCurrentProject()
         case "log":
             break
         default:
@@ -373,22 +370,21 @@ public final class TaskStore {
         }
     }
 
-    public func saveRecentTask() {
+    public func saveCurrentProject() {
         let snapshot = makeSnapshot()
 
         do {
-            try recentTaskStore.save(snapshot)
             if snapshot.hasProjectContent {
                 try projectLibraryStore.upsert(projectID: currentProjectID, snapshot: snapshot)
             }
             refreshSavedProjects()
         } catch {
-            appendLog("Failed to save recent task: \(error.localizedDescription)")
+            appendLog("Failed to save project: \(error.localizedDescription)")
         }
     }
 
-    private func makeSnapshot() -> RecentTaskSnapshot {
-        RecentTaskSnapshot(
+    private func makeSnapshot() -> ProjectSnapshot {
+        ProjectSnapshot(
             sourceText: sourceText,
             segments: segments,
             splitSettings: splitSettings,
@@ -404,21 +400,7 @@ public final class TaskStore {
         )
     }
 
-    public func restoreRecentTask() {
-        do {
-            guard let snapshot = try recentTaskStore.load() else { return }
-            applySnapshot(snapshot, restoringInFlightPhase: true)
-            refreshSavedProjects()
-        } catch {
-            phase = .failed
-            errorMessage = error.localizedDescription
-            activeGenerationSegments = nil
-            activeGenerationID = nil
-            isIgnoringGenerationEvents = false
-        }
-    }
-
-    private func applySnapshot(_ snapshot: RecentTaskSnapshot, restoringInFlightPhase: Bool) {
+    private func applySnapshot(_ snapshot: ProjectSnapshot, restoringInFlightPhase: Bool) {
         sourceText = snapshot.sourceText
         segments = snapshot.segments
         splitSettings = snapshot.splitSettings
@@ -543,7 +525,7 @@ public final class TaskStore {
     }
 }
 
-private extension RecentTaskSnapshot {
+private extension ProjectSnapshot {
     var hasProjectContent: Bool {
         if !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return true

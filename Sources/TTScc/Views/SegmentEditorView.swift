@@ -51,13 +51,13 @@ struct SegmentEditorView: View {
                 if showsPreviousButton {
                     Button {
                         store.selectedStep = .import
-                        store.saveRecentTask()
+                        store.saveCurrentProject()
                     } label: { Text("上一步") }
                 }
 
                 Button {
                     store.selectedStep = .generate
-                    store.saveRecentTask()
+                    store.saveCurrentProject()
                 } label: { Text("下一步") }
                 .buttonStyle(.borderedProminent)
                 .disabled(!hasGeneratableSegments)

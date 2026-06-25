@@ -2,11 +2,19 @@
 
 Date: 2026-06-22
 
+## Current Reading Note
+
+This document is the original MVP design baseline, not the current complete implementation map. For new-session orientation, read `docs/current-state.zh.md` first. Read this document only when you need to trace the initial architecture decisions.
+
+As of 2026-06-24, the code has expanded beyond this baseline with an existing-project list, voice library, managed voice audio files, RTF import, and text statistics. Do not treat the "first version" descriptions below as the current feature ceiling.
+
 ## Documentation Language
 
-Project planning documents should be produced in both English and Chinese. This
-file is the English design spec. The matching Chinese spec is
+Historical project planning documents were produced in both English and Chinese.
+This file is the English design spec. The matching Chinese spec is
 `2026-06-22-ttscc-design.zh.md`.
+
+Starting 2026-06-24, new feature docs are Chinese-only.
 
 ## Goal
 
