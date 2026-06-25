@@ -2,6 +2,16 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension NSSound: PlayableAudio {
+    func playAudio() {
+        play()
+    }
+
+    func stopAudio() {
+        stop()
+    }
+}
+
 struct GenerateView: View {
     @Bindable var store: TaskStore
     @State private var showAdvanced = false
@@ -24,6 +34,10 @@ struct GenerateView: View {
         !isRunning && store.generatedAudios.contains {
             $0.isSelected && $0.status == .completed && $0.audioPath != nil
         }
+    }
+
+    private var hasGeneratedAudios: Bool {
+        !store.generatedAudios.isEmpty
     }
 
     var body: some View {
@@ -90,41 +104,7 @@ struct GenerateView: View {
                         .textSelection(.enabled)
                 }
 
-                HStack(spacing: 10) {
-                    Spacer()
-
-                    Button {
-                        store.selectedStep = .edit
-                        store.saveCurrentProject()
-                    } label: { Text("上一步") }
-                    .disabled(isRunning)
-
-                    Button(role: .cancel) {
-                        store.cancelGeneration()
-                    } label: { Text("取消") }
-                    .disabled(!isRunning)
-
-                    Button {
-                        store.startConcatenation()
-                    } label: {
-                        Label("合成所选", systemImage: "waveform.path")
-                    }
-                    .disabled(!canConcatenate)
-
-                    if store.finalOutputPath != nil {
-                        Button {
-                            exportFinalAudio()
-                        } label: {
-                            Label("导出合成音频", systemImage: "square.and.arrow.up")
-                        }
-                    }
-
-                    Button {
-                        store.startGeneration()
-                    } label: { Text("开始生成") }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canStart)
-                }
+                footerActions
             }
             .padding(24)
         }
@@ -168,6 +148,56 @@ struct GenerateView: View {
 
     private var validSegmentCount: Int {
         store.segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
+    }
+
+    private var footerActions: some View {
+        HStack(spacing: 10) {
+            Spacer()
+
+            if isRunning {
+                Button(role: .cancel) {
+                    store.cancelGeneration()
+                } label: {
+                    Label("取消", systemImage: "stop.circle")
+                }
+            } else {
+                Button {
+                    store.selectedStep = .edit
+                    store.saveCurrentProject()
+                } label: {
+                    Label("上一步", systemImage: "chevron.left")
+                }
+
+                switch store.phase {
+                case .awaitingConcat:
+                    Button {
+                        store.startConcatenation()
+                    } label: {
+                        Label("合成所选", systemImage: "waveform.path")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canConcatenate)
+                case .completed:
+                    Button {
+                        exportFinalAudio()
+                    } label: {
+                        Label("导出合成音频", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.finalOutputPath == nil)
+                default:
+                    if !hasGeneratedAudios {
+                        Button {
+                            store.startGeneration()
+                        } label: {
+                            Label("开始生成", systemImage: "waveform")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canStart)
+                    }
+                }
+            }
+        }
     }
 
     private func pathField(
@@ -231,14 +261,7 @@ struct GenerateView: View {
                 voiceLibraryStartsWithEditor = false
                 showVoiceLibrary = true
             } label: {
-                Label("选择音色", systemImage: "rectangle.grid.2x2")
-            }
-
-            Button {
-                voiceLibraryStartsWithEditor = true
-                showVoiceLibrary = true
-            } label: {
-                Label("新建音色", systemImage: "plus")
+                Label("音色库", systemImage: "rectangle.grid.2x2")
             }
         }
     }
@@ -341,9 +364,15 @@ private struct GeneratedAudioReviewView: View {
     @Bindable var store: TaskStore
     @Binding var pendingDeleteAudio: GeneratedAudio?
     @Binding var actionError: String?
+    @State private var playbackController = AudioPlaybackController()
 
     private var selectedCount: Int {
         store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
+    }
+
+    private var canStart: Bool {
+        !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && store.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     var body: some View {
@@ -359,19 +388,32 @@ private struct GeneratedAudioReviewView: View {
 
                 Spacer()
 
-                Button {
-                    exportSelected(includeAll: false)
-                } label: {
-                    Label("导出所选", systemImage: "square.and.arrow.up")
-                }
-                .disabled(selectedCount == 0)
+                Menu {
+                    Button {
+                        exportSelected(includeAll: false)
+                    } label: {
+                        Label("导出所选", systemImage: "checklist.checked")
+                    }
+                    .disabled(selectedCount == 0)
 
-                Button {
-                    exportSelected(includeAll: true)
+                    Button {
+                        exportSelected(includeAll: true)
+                    } label: {
+                        Label("导出全部", systemImage: "tray.and.arrow.up")
+                    }
+                    .disabled(store.generatedAudios.allSatisfy { $0.audioPath == nil })
+
+                    Divider()
+
+                    Button {
+                        store.startGeneration()
+                    } label: {
+                        Label("重新生成全部", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(store.phase == .generatingSegments || store.phase == .concatenating || !canStart)
                 } label: {
-                    Label("导出全部", systemImage: "tray.and.arrow.up")
+                    Label("更多", systemImage: "ellipsis.circle")
                 }
-                .disabled(store.generatedAudios.allSatisfy { $0.audioPath == nil })
             }
 
             LazyVStack(spacing: 8) {
@@ -404,11 +446,15 @@ private struct GeneratedAudioReviewView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
         }
+        .onDisappear {
+            playbackController.stop()
+        }
     }
 
     private func play(_ audio: GeneratedAudio) {
         guard let audioPath = audio.audioPath else { return }
-        NSSound(contentsOfFile: audioPath, byReference: true)?.play()
+        guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
+        playbackController.play(sound)
     }
 
     private func exportSingle(_ audio: GeneratedAudio) {
@@ -509,19 +555,22 @@ private struct GeneratedAudioRow: View {
             .disabled(isRunning)
             .help("重新生成")
 
-            Button(action: export) {
-                Image(systemName: "square.and.arrow.up")
-                    .frame(width: 24, height: 24)
-            }
-            .disabled(audio.audioPath == nil)
-            .help("导出单条")
+            Menu {
+                Button(action: export) {
+                    Label("导出单条", systemImage: "square.and.arrow.up")
+                }
+                .disabled(audio.audioPath == nil)
 
-            Button(role: .destructive, action: delete) {
-                Image(systemName: "trash")
+                Button(role: .destructive, action: delete) {
+                    Label("删除文本和音频", systemImage: "trash")
+                }
+                .disabled(isRunning)
+            } label: {
+                Image(systemName: "ellipsis.circle")
                     .frame(width: 24, height: 24)
             }
-            .disabled(isRunning)
-            .help("删除文本和音频")
+            .menuStyle(.borderlessButton)
+            .help("更多")
         }
         .padding(10)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
