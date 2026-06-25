@@ -7,16 +7,23 @@ struct GenerateView: View {
     @State private var showAdvanced = false
     @State private var showVoiceLibrary = false
     @State private var voiceLibraryStartsWithEditor = false
+    @State private var pendingDeleteAudio: GeneratedAudio?
+    @State private var actionError: String?
 
     private var canStart: Bool {
         !isRunning
             && !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !store.generationSettings.outputPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && store.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private var isRunning: Bool {
         store.phase == .generatingSegments || store.phase == .concatenating
+    }
+
+    private var canConcatenate: Bool {
+        !isRunning && store.generatedAudios.contains {
+            $0.isSelected && $0.status == .completed && $0.audioPath != nil
+        }
     }
 
     var body: some View {
@@ -30,20 +37,9 @@ struct GenerateView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    sectionHeader("音色与输出", detail: "选择克隆音频，保存为常用音色后可在下次生成时直接复用。")
+                    sectionHeader("音色", detail: "选择克隆音频，保存为常用音色后可在下次生成时直接复用。")
 
                     voicePresetControls
-
-                    Divider()
-
-                    pathField(
-                        title: "输出文件",
-                        text: $store.generationSettings.outputPath,
-                        buttonTitle: "另存为",
-                        systemImage: "square.and.arrow.down"
-                    ) {
-                        chooseOutput()
-                    }
                 }
                 .padding(16)
                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
@@ -80,6 +76,20 @@ struct GenerateView: View {
 
                 GenerationProgressView(store: store)
 
+                if !store.generatedAudios.isEmpty {
+                    GeneratedAudioReviewView(
+                        store: store,
+                        pendingDeleteAudio: $pendingDeleteAudio,
+                        actionError: $actionError
+                    )
+                }
+
+                if let actionError {
+                    Label(actionError, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+
                 HStack(spacing: 10) {
                     Spacer()
 
@@ -93,6 +103,21 @@ struct GenerateView: View {
                         store.cancelGeneration()
                     } label: { Text("取消") }
                     .disabled(!isRunning)
+
+                    Button {
+                        store.startConcatenation()
+                    } label: {
+                        Label("合成所选", systemImage: "waveform.path")
+                    }
+                    .disabled(!canConcatenate)
+
+                    if store.finalOutputPath != nil {
+                        Button {
+                            exportFinalAudio()
+                        } label: {
+                            Label("导出合成音频", systemImage: "square.and.arrow.up")
+                        }
+                    }
 
                     Button {
                         store.startGeneration()
@@ -114,6 +139,30 @@ struct GenerateView: View {
         }
         .sheet(isPresented: $showVoiceLibrary) {
             VoiceLibrarySheet(store: store, startsWithEditor: voiceLibraryStartsWithEditor)
+        }
+        .confirmationDialog(
+            "删除分段音频？",
+            isPresented: Binding(
+                get: { pendingDeleteAudio != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingDeleteAudio = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("删除文本和音频", role: .destructive) {
+                if let audio = pendingDeleteAudio {
+                    deleteGeneratedAudio(audio)
+                }
+                pendingDeleteAudio = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingDeleteAudio = nil
+            }
+        } message: {
+            Text("这会从项目中删除该分段文本和已生成音频。若只是不想参与合成，请取消勾选。")
         }
     }
 
@@ -267,6 +316,259 @@ struct GenerateView: View {
         store.saveCurrentProject()
     }
 
+    private func deleteGeneratedAudio(_ audio: GeneratedAudio) {
+        do {
+            try store.deleteGeneratedAudio(audio.id)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func exportFinalAudio() {
+        guard let url = FilePanel.saveWAV(defaultName: "ttscc-combined.wav") else { return }
+        do {
+            try store.exportFinalAudio(to: url)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+}
+
+private struct GeneratedAudioReviewView: View {
+    @Bindable var store: TaskStore
+    @Binding var pendingDeleteAudio: GeneratedAudio?
+    @Binding var actionError: String?
+
+    private var selectedCount: Int {
+        store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("已生成音频")
+                        .font(.headline)
+                    Text("勾选表示参与本次合成或批量导出；删除会同时删除项目文本。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button {
+                    exportSelected(includeAll: false)
+                } label: {
+                    Label("导出所选", systemImage: "square.and.arrow.up")
+                }
+                .disabled(selectedCount == 0)
+
+                Button {
+                    exportSelected(includeAll: true)
+                } label: {
+                    Label("导出全部", systemImage: "tray.and.arrow.up")
+                }
+                .disabled(store.generatedAudios.allSatisfy { $0.audioPath == nil })
+            }
+
+            LazyVStack(spacing: 8) {
+                ForEach(store.generatedAudios) { audio in
+                    GeneratedAudioRow(
+                        audio: audio,
+                        isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
+                        setSelected: { isSelected in
+                            store.setGeneratedAudioSelection(audio.id, isSelected: isSelected)
+                        },
+                        play: {
+                            play(audio)
+                        },
+                        regenerate: {
+                            store.regenerateGeneratedAudio(audio.id)
+                        },
+                        export: {
+                            exportSingle(audio)
+                        },
+                        delete: {
+                            pendingDeleteAudio = audio
+                        }
+                    )
+                }
+            }
+        }
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        }
+    }
+
+    private func play(_ audio: GeneratedAudio) {
+        guard let audioPath = audio.audioPath else { return }
+        NSSound(contentsOfFile: audioPath, byReference: true)?.play()
+    }
+
+    private func exportSingle(_ audio: GeneratedAudio) {
+        guard let audioPath = audio.audioPath else { return }
+        let defaultName = URL(fileURLWithPath: audioPath).lastPathComponent
+        guard let url = FilePanel.saveWAV(defaultName: defaultName) else { return }
+
+        do {
+            try store.exportGeneratedAudio(audio.id, to: url)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func exportSelected(includeAll: Bool) {
+        guard let directory = FilePanel.openDirectory() else { return }
+
+        do {
+            try store.exportSelectedGeneratedAudios(to: directory, includeAll: includeAll)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+}
+
+private struct GeneratedAudioRow: View {
+    let audio: GeneratedAudio
+    let isRunning: Bool
+    var setSelected: (Bool) -> Void
+    var play: () -> Void
+    var regenerate: () -> Void
+    var export: () -> Void
+    var delete: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Toggle("", isOn: Binding(
+                get: { audio.isSelected },
+                set: setSelected
+            ))
+            .labelsHidden()
+            .disabled(audio.status != .completed || audio.audioPath == nil)
+
+            Text(String(format: "%02d", audio.ordinal))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(statusColor)
+                .frame(width: 28, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Label(statusText, systemImage: statusImage)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(statusColor)
+
+                    if audio.status == .running {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 48)
+                    }
+                }
+
+                Text(audio.text)
+                    .font(.callout)
+                    .lineLimit(2)
+
+                if let audioPath = audio.audioPath {
+                    Text(audioPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
+
+                if let errorMessage = audio.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer()
+
+            Button(action: play) {
+                Image(systemName: "play.fill")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(audio.audioPath == nil)
+            .help("试听")
+
+            Button(action: regenerate) {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(isRunning)
+            .help("重新生成")
+
+            Button(action: export) {
+                Image(systemName: "square.and.arrow.up")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(audio.audioPath == nil)
+            .help("导出单条")
+
+            Button(role: .destructive, action: delete) {
+                Image(systemName: "trash")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(isRunning)
+            .help("删除文本和音频")
+        }
+        .padding(10)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        }
+    }
+
+    private var statusText: String {
+        switch audio.status {
+        case .pending:
+            "等待"
+        case .running:
+            "生成中"
+        case .completed:
+            "已生成"
+        case .failed:
+            "失败"
+        }
+    }
+
+    private var statusImage: String {
+        switch audio.status {
+        case .pending:
+            "circle"
+        case .running:
+            "waveform"
+        case .completed:
+            "checkmark.circle"
+        case .failed:
+            "exclamationmark.triangle"
+        }
+    }
+
+    private var statusColor: Color {
+        switch audio.status {
+        case .pending:
+            .secondary
+        case .running:
+            .accentColor
+        case .completed:
+            .green
+        case .failed:
+            .red
+        }
+    }
 }
 
 private struct AdvancedGenerationSettingsView: View {

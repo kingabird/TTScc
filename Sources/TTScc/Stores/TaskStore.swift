@@ -26,6 +26,7 @@ public final class TaskStore {
     public var completedSegments: Int
     public var totalSegments: Int
     public var currentSegmentPreview: String
+    public var generatedAudios: [GeneratedAudio]
     public var logs: [String]
     public var finalOutputPath: String?
     public var errorMessage: String?
@@ -37,7 +38,9 @@ public final class TaskStore {
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
     @ObservationIgnored private let voicePresetStore: VoicePresetStore
+    @ObservationIgnored private let projectStorageDirectory: URL
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
+    @ObservationIgnored private var activeRegenerationAudioID: GeneratedAudio.ID?
     @ObservationIgnored private var activeGenerationID: UUID?
     @ObservationIgnored private var generationStartedAt: Date?
     @ObservationIgnored private var isIgnoringGenerationEvents = false
@@ -45,7 +48,8 @@ public final class TaskStore {
     public init(
         runner: any PythonJobRunning = PythonJobRunner(),
         projectLibraryStore: ProjectLibraryStore = ProjectLibraryStore(),
-        voicePresetStore: VoicePresetStore = VoicePresetStore()
+        voicePresetStore: VoicePresetStore = VoicePresetStore(),
+        projectStorageDirectory: URL? = nil
     ) {
         self.sourceText = ""
         self.segments = []
@@ -56,6 +60,7 @@ public final class TaskStore {
         self.completedSegments = 0
         self.totalSegments = 0
         self.currentSegmentPreview = ""
+        self.generatedAudios = []
         self.logs = []
         self.finalOutputPath = nil
         self.errorMessage = nil
@@ -66,6 +71,7 @@ public final class TaskStore {
         self.runner = runner
         self.projectLibraryStore = projectLibraryStore
         self.voicePresetStore = voicePresetStore
+        self.projectStorageDirectory = projectStorageDirectory ?? AppPaths.projectStorageDirectory
         refreshSavedProjects()
         refreshVoicePresets()
     }
@@ -81,12 +87,14 @@ public final class TaskStore {
         completedSegments = 0
         totalSegments = 0
         currentSegmentPreview = ""
+        generatedAudios = []
         logs = []
         finalOutputPath = nil
         errorMessage = nil
         currentSegmentIndex = nil
         currentProjectID = UUID()
         activeGenerationSegments = nil
+        activeRegenerationAudioID = nil
         activeGenerationID = nil
         generationStartedAt = nil
         isIgnoringGenerationEvents = false
@@ -156,6 +164,7 @@ public final class TaskStore {
         currentProjectID = project.id
         selectedStep = .edit
         activeGenerationSegments = nil
+        activeRegenerationAudioID = nil
         activeGenerationID = nil
         currentSegmentIndex = nil
         isIgnoringGenerationEvents = false
@@ -163,7 +172,8 @@ public final class TaskStore {
     }
 
     public func deleteProject(_ projectID: UUID) throws {
-        try projectLibraryStore.deleteProject(projectID)
+        _ = try projectLibraryStore.deleteProject(projectID)
+        try removeProjectFiles(projectID: projectID)
         refreshSavedProjects()
 
         if projectID == currentProjectID {
@@ -220,6 +230,7 @@ public final class TaskStore {
         errorMessage = nil
         finalOutputPath = nil
         activeGenerationSegments = nil
+        activeRegenerationAudioID = nil
         let generationSegments = segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
         guard !generationSegments.isEmpty else {
@@ -232,15 +243,19 @@ public final class TaskStore {
             return
         }
 
-        guard !generationSettings.outputPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            failValidation("Choose an output path before generating.")
-            return
-        }
-
         completedSegments = 0
         totalSegments = generationSegments.count
         currentSegmentPreview = generationSegments.first?.text ?? ""
         currentSegmentIndex = 1
+        generatedAudios = generationSegments.enumerated().map { index, segment in
+            GeneratedAudio(
+                segmentID: segment.id,
+                ordinal: index + 1,
+                text: segment.text,
+                isSelected: true,
+                status: index == 0 ? .running : .pending
+            )
+        }
         logs = ["正在启动语音生成模型，启动时间由本机配置决定。"]
         activeGenerationSegments = generationSegments
         let generationID = UUID()
@@ -256,7 +271,7 @@ public final class TaskStore {
                 segments: generationSegments,
                 splitSettings: splitSettings,
                 generationSettings: generationSettings,
-                workDirectory: nil
+                workDirectory: segmentGenerationDirectory(generationID: generationID)
             ) { [weak self] event in
                 self?.apply(event, generationID: generationID)
             }
@@ -264,6 +279,7 @@ public final class TaskStore {
             phase = .failed
             errorMessage = error.localizedDescription
             activeGenerationSegments = nil
+            activeRegenerationAudioID = nil
             activeGenerationID = nil
             currentSegmentIndex = nil
             generationStartedAt = nil
@@ -275,6 +291,7 @@ public final class TaskStore {
         runner.cancel()
         phase = .cancelled
         activeGenerationSegments = nil
+        activeRegenerationAudioID = nil
         activeGenerationID = nil
         generationStartedAt = nil
         currentSegmentIndex = nil
@@ -304,6 +321,135 @@ public final class TaskStore {
         apply(event, generationID: nil)
     }
 
+    public func setGeneratedAudioSelection(_ audioID: GeneratedAudio.ID, isSelected: Bool) {
+        guard let index = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
+        generatedAudios[index].isSelected = isSelected
+        saveCurrentProject()
+    }
+
+    public func deleteGeneratedAudio(_ audioID: GeneratedAudio.ID) throws {
+        guard let index = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
+        let audio = generatedAudios.remove(at: index)
+        segments.removeAll { $0.id == audio.segmentID }
+        if let audioPath = audio.audioPath {
+            try? FileManager.default.removeItem(atPath: audioPath)
+        }
+        renumberGeneratedAudios()
+        resetProgressForGeneratedAudios()
+        saveCurrentProject()
+    }
+
+    public func startConcatenation() {
+        let selectedAudioPaths = generatedAudios
+            .filter { $0.isSelected && $0.status == .completed }
+            .compactMap(\.audioPath)
+
+        guard !selectedAudioPaths.isEmpty else {
+            failValidation("至少选择一条已生成音频后再合成。")
+            saveCurrentProject()
+            return
+        }
+
+        errorMessage = nil
+        phase = .concatenating
+        currentSegmentIndex = nil
+        appendLog("开始合并 \(selectedAudioPaths.count) 条音频")
+        saveCurrentProject()
+
+        let outputURL = projectAudioDirectory().appendingPathComponent("combined.wav")
+        let generationID = UUID()
+        activeGenerationID = generationID
+        generationStartedAt = Date()
+        isIgnoringGenerationEvents = false
+
+        do {
+            try runner.startConcatenation(
+                audioPaths: selectedAudioPaths,
+                splitSettings: splitSettings,
+                outputURL: outputURL,
+                workDirectory: projectAudioDirectory()
+            ) { [weak self] event in
+                self?.apply(event, generationID: generationID)
+            }
+        } catch {
+            phase = .failed
+            errorMessage = error.localizedDescription
+            activeGenerationID = nil
+            generationStartedAt = nil
+            saveCurrentProject()
+        }
+    }
+
+    public func regenerateGeneratedAudio(_ audioID: GeneratedAudio.ID) {
+        guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
+        guard let segment = segments.first(where: { $0.id == generatedAudios[audioIndex].segmentID }) else { return }
+        guard phase != .generatingSegments && phase != .concatenating else { return }
+
+        errorMessage = nil
+        activeRegenerationAudioID = audioID
+        activeGenerationSegments = [segment]
+        let generationID = UUID()
+        activeGenerationID = generationID
+        generationStartedAt = Date()
+        isIgnoringGenerationEvents = false
+        completedSegments = 0
+        totalSegments = 1
+        currentSegmentIndex = 1
+        currentSegmentPreview = segment.text
+        phase = .generatingSegments
+        generatedAudios[audioIndex].status = .running
+        generatedAudios[audioIndex].errorMessage = nil
+        saveCurrentProject()
+
+        do {
+            try runner.start(
+                segments: [segment],
+                splitSettings: splitSettings,
+                generationSettings: generationSettings,
+                workDirectory: segmentGenerationDirectory(generationID: generationID)
+            ) { [weak self] event in
+                self?.apply(event, generationID: generationID)
+            }
+        } catch {
+            phase = .failed
+            errorMessage = error.localizedDescription
+            generatedAudios[audioIndex].status = .failed
+            generatedAudios[audioIndex].errorMessage = error.localizedDescription
+            activeRegenerationAudioID = nil
+            activeGenerationSegments = nil
+            activeGenerationID = nil
+            generationStartedAt = nil
+            saveCurrentProject()
+        }
+    }
+
+    public func exportGeneratedAudio(_ audioID: GeneratedAudio.ID, to destinationURL: URL) throws {
+        guard let audio = generatedAudios.first(where: { $0.id == audioID }),
+              let audioPath = audio.audioPath else { return }
+        try copyAudioFile(from: URL(fileURLWithPath: audioPath), to: destinationURL)
+    }
+
+    public func exportSelectedGeneratedAudios(to directoryURL: URL, includeAll: Bool = false) throws {
+        let audios = generatedAudios.filter { audio in
+            (includeAll || audio.isSelected) && audio.status == .completed && audio.audioPath != nil
+        }
+
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        for audio in audios {
+            guard let audioPath = audio.audioPath else { continue }
+            let fileName = String(format: "%02d-%@", audio.ordinal, URL(fileURLWithPath: audioPath).lastPathComponent)
+            try copyAudioFile(
+                from: URL(fileURLWithPath: audioPath),
+                to: directoryURL.appendingPathComponent(fileName)
+            )
+        }
+    }
+
+    public func exportFinalAudio(to destinationURL: URL) throws {
+        guard let finalOutputPath else { return }
+        try copyAudioFile(from: URL(fileURLWithPath: finalOutputPath), to: destinationURL)
+    }
+
     private func apply(_ event: JobEvent, generationID: UUID?) {
         if let generationID, generationID != activeGenerationID {
             return
@@ -330,6 +476,7 @@ public final class TaskStore {
             }
             currentSegmentIndex = event.index
             currentSegmentPreview = segmentPreview(for: event.index)
+            markGeneratedAudioRunning(eventIndex: event.index)
             appendLog("开始第 \(event.index ?? completedSegments + 1) / \(max(totalSegments, event.total ?? 0)) 段")
         case "segment_completed":
             if let total = event.total {
@@ -338,7 +485,18 @@ public final class TaskStore {
             completedSegments = completedCount(from: event)
             currentSegmentIndex = completedSegments >= totalSegments ? nil : event.index
             currentSegmentPreview = segmentPreview(for: event.index)
+            markGeneratedAudioCompleted(eventIndex: event.index, audioPath: event.audio)
             appendLog("完成第 \(completedSegments) / \(max(totalSegments, completedSegments)) 段")
+            saveCurrentProject()
+        case "segments_completed":
+            phase = .awaitingConcat
+            activeGenerationSegments = nil
+            activeRegenerationAudioID = nil
+            activeGenerationID = nil
+            generationStartedAt = nil
+            currentSegmentIndex = nil
+            resetProgressForGeneratedAudios()
+            appendLog("分段音频生成完成，等待合成")
             saveCurrentProject()
         case "concat_started":
             phase = .concatenating
@@ -350,6 +508,7 @@ public final class TaskStore {
             finalOutputPath = event.output
             appendLog("生成完成，总用时 \(formattedGenerationDuration())")
             activeGenerationSegments = nil
+            activeRegenerationAudioID = nil
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
@@ -359,6 +518,8 @@ public final class TaskStore {
             errorMessage = event.message
             appendLog("生成失败：\(event.message ?? "未知错误")")
             activeGenerationSegments = nil
+            markActiveGeneratedAudioFailed(event.message)
+            activeRegenerationAudioID = nil
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
@@ -394,6 +555,7 @@ public final class TaskStore {
             completedSegments: completedSegments,
             totalSegments: totalSegments,
             currentSegmentPreview: currentSegmentPreview,
+            generatedAudios: generatedAudios,
             finalOutputPath: finalOutputPath,
             errorMessage: errorMessage,
             logs: logs
@@ -410,10 +572,12 @@ public final class TaskStore {
         completedSegments = snapshot.completedSegments
         totalSegments = snapshot.totalSegments
         currentSegmentPreview = snapshot.currentSegmentPreview
+        generatedAudios = snapshot.generatedAudios
         finalOutputPath = snapshot.finalOutputPath
         errorMessage = snapshot.errorMessage
         logs = snapshot.logs
         activeGenerationSegments = nil
+        activeRegenerationAudioID = nil
         activeGenerationID = nil
         generationStartedAt = nil
         currentSegmentIndex = nil
@@ -430,10 +594,12 @@ public final class TaskStore {
         completedSegments = 0
         totalSegments = 0
         currentSegmentPreview = ""
+        generatedAudios = []
         finalOutputPath = nil
         errorMessage = nil
         logs = []
         activeGenerationSegments = nil
+        activeRegenerationAudioID = nil
         activeGenerationID = nil
         generationStartedAt = nil
         currentSegmentIndex = nil
@@ -447,7 +613,7 @@ public final class TaskStore {
     }
 
     private func segmentStatus(for ordinal: Int) -> GenerationSegmentProgress.Status {
-        if phase == .completed || phase == .concatenating || ordinal <= completedSegments {
+        if phase == .completed || phase == .awaitingConcat || phase == .concatenating || ordinal <= completedSegments {
             return .completed
         }
 
@@ -497,6 +663,87 @@ public final class TaskStore {
         }
     }
 
+    private func markGeneratedAudioRunning(eventIndex: Int?) {
+        guard let index = generatedAudioIndex(for: eventIndex) else { return }
+        generatedAudios[index].status = .running
+        generatedAudios[index].errorMessage = nil
+    }
+
+    private func markGeneratedAudioCompleted(eventIndex: Int?, audioPath: String?) {
+        guard let index = generatedAudioIndex(for: eventIndex) else { return }
+        generatedAudios[index].status = .completed
+        generatedAudios[index].audioPath = audioPath
+        generatedAudios[index].errorMessage = nil
+        if activeRegenerationAudioID == nil, generatedAudios.indices.contains(index + 1) {
+            generatedAudios[index + 1].status = .running
+        }
+    }
+
+    private func markActiveGeneratedAudioFailed(_ message: String?) {
+        if let activeRegenerationAudioID,
+           let index = generatedAudios.firstIndex(where: { $0.id == activeRegenerationAudioID }) {
+            generatedAudios[index].status = .failed
+            generatedAudios[index].errorMessage = message
+            return
+        }
+
+        guard let currentSegmentIndex,
+              let index = generatedAudioIndex(for: currentSegmentIndex) else { return }
+        generatedAudios[index].status = .failed
+        generatedAudios[index].errorMessage = message
+    }
+
+    private func generatedAudioIndex(for eventIndex: Int?) -> Int? {
+        if let activeRegenerationAudioID {
+            return generatedAudios.firstIndex { $0.id == activeRegenerationAudioID }
+        }
+
+        guard let eventIndex else { return nil }
+        let zeroBasedIndex = eventIndex - 1
+        guard generatedAudios.indices.contains(zeroBasedIndex) else { return nil }
+        return zeroBasedIndex
+    }
+
+    private func renumberGeneratedAudios() {
+        for index in generatedAudios.indices {
+            generatedAudios[index].ordinal = index + 1
+        }
+    }
+
+    private func resetProgressForGeneratedAudios() {
+        completedSegments = generatedAudios.filter { $0.status == .completed }.count
+        totalSegments = generatedAudios.count
+        currentSegmentPreview = ""
+        currentSegmentIndex = nil
+    }
+
+    private func projectDirectory() -> URL {
+        AppPaths.projectDirectory(projectID: currentProjectID, root: projectStorageDirectory)
+    }
+
+    private func projectAudioDirectory() -> URL {
+        AppPaths.projectAudioDirectory(projectID: currentProjectID, root: projectStorageDirectory)
+    }
+
+    private func segmentGenerationDirectory(generationID: UUID) -> URL {
+        projectAudioDirectory()
+            .appendingPathComponent("generation-\(generationID.uuidString)", isDirectory: true)
+    }
+
+    private func removeProjectFiles(projectID: UUID) throws {
+        let directory = AppPaths.projectDirectory(projectID: projectID, root: projectStorageDirectory)
+        if FileManager.default.fileExists(atPath: directory.path) {
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    private func copyAudioFile(from sourceURL: URL, to destinationURL: URL) throws {
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            try FileManager.default.removeItem(at: destinationURL)
+        }
+        try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+    }
+
     private func formattedGenerationDuration() -> String {
         guard let generationStartedAt else { return "0.0 秒" }
         let duration = max(0, Date().timeIntervalSince(generationStartedAt))
@@ -519,7 +766,7 @@ public final class TaskStore {
         switch phase {
         case .splitting, .generatingSegments, .concatenating:
             return .idle
-        case .idle, .completed, .failed, .cancelled:
+        case .idle, .awaitingConcat, .completed, .failed, .cancelled:
             return phase
         }
     }
@@ -531,5 +778,6 @@ private extension ProjectSnapshot {
             return true
         }
         return segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        || !generatedAudios.isEmpty
     }
 }

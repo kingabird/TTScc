@@ -41,6 +41,19 @@ enum AppPaths {
         applicationSupportDirectory.appendingPathComponent("voices", isDirectory: true)
     }
 
+    static var projectStorageDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent("projects", isDirectory: true)
+    }
+
+    static func projectDirectory(projectID: UUID, root: URL = projectStorageDirectory) -> URL {
+        root.appendingPathComponent(projectID.uuidString, isDirectory: true)
+    }
+
+    static func projectAudioDirectory(projectID: UUID, root: URL = projectStorageDirectory) -> URL {
+        projectDirectory(projectID: projectID, root: root)
+            .appendingPathComponent("audio", isDirectory: true)
+    }
+
     private static func findBackendScript(startingAt startURL: URL) -> URL? {
         var current = startURL.standardizedFileURL
         let fileManager = FileManager.default

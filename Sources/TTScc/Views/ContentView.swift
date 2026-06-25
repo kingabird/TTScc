@@ -238,7 +238,7 @@ struct ExistingProjectsView: View {
                 pendingDeleteProject = nil
             }
         } message: {
-            Text("只会删除项目记录，不会删除已经生成的音频文件。")
+            Text("会删除项目记录，以及该项目托管的分段音频和合成音频。已导出的文件不受影响。")
         }
     }
 
@@ -338,6 +338,8 @@ private struct ProjectListRow: View {
             "拆分中"
         case .generatingSegments:
             "生成中"
+        case .awaitingConcat:
+            "待合成"
         case .concatenating:
             "合成中"
         case .completed:
@@ -357,7 +359,7 @@ private struct ProjectListRow: View {
             .red
         case .cancelled:
             .orange
-        case .generatingSegments, .concatenating:
+        case .generatingSegments, .awaitingConcat, .concatenating:
             .accentColor
         case .idle, .splitting:
             .secondary
@@ -372,7 +374,7 @@ private struct ProjectListRow: View {
             "exclamationmark.triangle"
         case .cancelled:
             "stop.circle"
-        case .generatingSegments, .concatenating:
+        case .generatingSegments, .awaitingConcat, .concatenating:
             "waveform"
         case .idle, .splitting:
             "doc.text"

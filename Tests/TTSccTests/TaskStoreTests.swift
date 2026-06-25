@@ -490,11 +490,103 @@ final class TaskStoreTests: XCTestCase {
         let store = makeStore(runner: FakePythonJobRunner())
         store.segments = [Segment(text: "第一段。")]
         store.generationSettings.voicePath = "/tmp/voice.wav"
-        store.generationSettings.outputPath = "/tmp/output.wav"
 
         store.startGeneration()
 
         XCTAssertTrue(store.logs.contains("正在启动语音生成模型，启动时间由本机配置决定。"))
+    }
+
+    func testSegmentGenerationCompletionStoresGeneratedAudiosAndWaitsForConcatenation() {
+        let store = makeStore(runner: FakePythonJobRunner())
+        store.segments = [
+            Segment(text: "第一段。"),
+            Segment(text: "第二段。")
+        ]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+
+        store.startGeneration()
+        store.apply(JobEvent(type: "job_started", total: 2))
+        store.apply(JobEvent(type: "segment_completed", total: 2, index: 1, audio: "/tmp/segment-1.wav"))
+        store.apply(JobEvent(type: "segment_completed", total: 2, index: 2, audio: "/tmp/segment-2.wav"))
+        store.apply(JobEvent(type: "segments_completed", total: 2))
+
+        XCTAssertEqual(store.phase, .awaitingConcat)
+        XCTAssertEqual(store.completedSegments, 2)
+        XCTAssertNil(store.finalOutputPath)
+        XCTAssertEqual(store.generatedAudios.map(\.text), ["第一段。", "第二段。"])
+        XCTAssertEqual(store.generatedAudios.map(\.audioPath), ["/tmp/segment-1.wav", "/tmp/segment-2.wav"])
+        XCTAssertEqual(store.generatedAudios.map(\.isSelected), [true, true])
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.completed, .completed])
+    }
+
+    func testStartConcatenationUsesSelectedGeneratedAudios() {
+        let runner = FakePythonJobRunner()
+        let store = makeStore(runner: runner)
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: UUID(), ordinal: 1, text: "第一段。", audioPath: "/tmp/segment-1.wav", isSelected: true, status: .completed),
+            GeneratedAudio(segmentID: UUID(), ordinal: 2, text: "第二段。", audioPath: "/tmp/segment-2.wav", isSelected: false, status: .completed),
+            GeneratedAudio(segmentID: UUID(), ordinal: 3, text: "第三段。", audioPath: "/tmp/segment-3.wav", isSelected: true, status: .completed)
+        ]
+        store.phase = .awaitingConcat
+
+        store.startConcatenation()
+
+        XCTAssertEqual(runner.concatenatedAudioPaths, ["/tmp/segment-1.wav", "/tmp/segment-3.wav"])
+        XCTAssertEqual(store.phase, .concatenating)
+    }
+
+    func testDeletingGeneratedAudioRemovesMatchingSegmentAndAudioFile() throws {
+        let segmentID = UUID()
+        let keptID = UUID()
+        let audioURL = try temporaryAudioFile(named: "segment.wav")
+        let store = makeStore(runner: FakePythonJobRunner())
+        store.segments = [
+            Segment(id: segmentID, text: "删除这一段。"),
+            Segment(id: keptID, text: "保留这一段。")
+        ]
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: segmentID, ordinal: 1, text: "删除这一段。", audioPath: audioURL.path, isSelected: true, status: .completed),
+            GeneratedAudio(segmentID: keptID, ordinal: 2, text: "保留这一段。", audioPath: nil, isSelected: true, status: .pending)
+        ]
+
+        try store.deleteGeneratedAudio(store.generatedAudios[0].id)
+
+        XCTAssertEqual(store.segments.map(\.id), [keptID])
+        XCTAssertEqual(store.generatedAudios.map(\.segmentID), [keptID])
+        XCTAssertEqual(store.generatedAudios.map(\.ordinal), [1])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
+    }
+
+    func testDeletingProjectRemovesManagedAudioDirectory() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let projectStorageDirectory = temporaryDirectory()
+        let projectID = UUID()
+        let projectAudioDirectory = projectStorageDirectory
+            .appendingPathComponent(projectID.uuidString, isDirectory: true)
+            .appendingPathComponent("audio", isDirectory: true)
+        try FileManager.default.createDirectory(at: projectAudioDirectory, withIntermediateDirectories: true)
+        let audioURL = projectAudioDirectory.appendingPathComponent("segment.wav")
+        try Data("audio".utf8).write(to: audioURL)
+        try projectLibraryStore.upsert(projectID: projectID, snapshot: ProjectSnapshot(
+            sourceText: "项目",
+            segments: [Segment(text: "项目")],
+            splitSettings: SplitSettings(),
+            generationSettings: GenerationSettings(),
+            selectedStep: .generate,
+            phase: .awaitingConcat,
+            generatedAudios: [
+                GeneratedAudio(segmentID: UUID(), ordinal: 1, text: "项目", audioPath: audioURL.path, isSelected: true, status: .completed)
+            ]
+        ))
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            projectLibraryStore: projectLibraryStore,
+            projectStorageDirectory: projectStorageDirectory
+        )
+
+        try store.deleteProject(projectID)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: projectStorageDirectory.appendingPathComponent(projectID.uuidString).path))
     }
 
     func testGenerationSegmentProgressesTrackCurrentAndCompletedSegments() {
@@ -520,12 +612,14 @@ final class TaskStoreTests: XCTestCase {
     private func makeStore(
         runner: any PythonJobRunning = FakePythonJobRunner(),
         projectLibraryStore: ProjectLibraryStore? = nil,
-        voicePresetStore: VoicePresetStore? = nil
+        voicePresetStore: VoicePresetStore? = nil,
+        projectStorageDirectory: URL? = nil
     ) -> TaskStore {
         TaskStore(
             runner: runner,
             projectLibraryStore: projectLibraryStore ?? ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
-            voicePresetStore: voicePresetStore ?? VoicePresetStore(fileURL: temporaryVoicePresetURL())
+            voicePresetStore: voicePresetStore ?? VoicePresetStore(fileURL: temporaryVoicePresetURL()),
+            projectStorageDirectory: projectStorageDirectory ?? temporaryDirectory()
         )
     }
 
@@ -542,7 +636,7 @@ final class TaskStoreTests: XCTestCase {
     }
 
     private func temporaryAudioFile(named fileName: String) throws -> URL {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = temporaryDirectory()
         addTeardownBlock {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -551,10 +645,19 @@ final class TaskStoreTests: XCTestCase {
         try Data("audio".utf8).write(to: url)
         return url
     }
+
+    private func temporaryDirectory() -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        return directory
+    }
 }
 
 private final class FakePythonJobRunner: PythonJobRunning {
     private(set) var startedSegments: [Segment] = []
+    private(set) var concatenatedAudioPaths: [String] = []
     private(set) var eventHandlers: [@MainActor (JobEvent) -> Void] = []
     private(set) var cancelCount = 0
 
@@ -571,6 +674,19 @@ private final class FakePythonJobRunner: PythonJobRunning {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
+    func startConcatenation(
+        audioPaths: [String],
+        splitSettings: SplitSettings,
+        outputURL: URL,
+        workDirectory suppliedWorkDirectory: URL?,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL {
+        concatenatedAudioPaths = audioPaths
+        eventHandlers.append(onEvent)
+        return suppliedWorkDirectory ?? FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
     func cancel() {
         cancelCount += 1
     }
@@ -581,6 +697,16 @@ private final class ThrowingPythonJobRunner: PythonJobRunning {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        workDirectory suppliedWorkDirectory: URL?,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL {
+        throw PythonJobRunnerError.alreadyRunning
+    }
+
+    func startConcatenation(
+        audioPaths: [String],
+        splitSettings: SplitSettings,
+        outputURL: URL,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {

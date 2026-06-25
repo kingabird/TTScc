@@ -17,6 +17,7 @@ public enum PythonJobPayload {
         generation["max_mel_tokens"] = generationSettings.maxMelTokens
 
         var payload: [String: Any] = [
+            "operation": "generate_segments",
             "python": AppPaths.indexTTSPython.path,
             "index_root": AppPaths.indexTTSRoot.path,
             "segments": segments.map(\.text),
@@ -35,6 +36,23 @@ public enum PythonJobPayload {
         payload["emotion_weight"] = generationSettings.emotionWeight
 
         return payload
+    }
+
+    public static func makeConcatenation(
+        audioPaths: [String],
+        outputURL: URL,
+        splitSettings: SplitSettings,
+        workDirectory: URL
+    ) -> [String: Any] {
+        [
+            "operation": "concat_audio",
+            "python": AppPaths.indexTTSPython.path,
+            "index_root": AppPaths.indexTTSRoot.path,
+            "audio_segments": audioPaths,
+            "output": outputURL.path,
+            "work_dir": workDirectory.path,
+            "silence_ms": splitSettings.silenceMilliseconds
+        ]
     }
 }
 
@@ -64,6 +82,15 @@ public protocol PythonJobRunning: AnyObject {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        workDirectory suppliedWorkDirectory: URL?,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL
+
+    @discardableResult
+    func startConcatenation(
+        audioPaths: [String],
+        splitSettings: SplitSettings,
+        outputURL: URL,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL
@@ -140,6 +167,45 @@ public final class PythonJobRunner: PythonJobRunning {
         let payloadData = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
         try payloadData.write(to: payloadURL, options: .atomic)
 
+        return try startProcess(payloadURL: payloadURL, jobID: UUID(), onEvent: onEvent)
+    }
+
+    @discardableResult
+    public func startConcatenation(
+        audioPaths: [String],
+        splitSettings: SplitSettings,
+        outputURL: URL,
+        workDirectory suppliedWorkDirectory: URL? = nil,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL {
+        stateLock.lock()
+        if activeProcess != nil {
+            stateLock.unlock()
+            throw PythonJobRunnerError.alreadyRunning
+        }
+        stateLock.unlock()
+
+        let workDirectory = suppliedWorkDirectory ?? outputURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
+
+        let payload = PythonJobPayload.makeConcatenation(
+            audioPaths: audioPaths,
+            outputURL: outputURL,
+            splitSettings: splitSettings,
+            workDirectory: workDirectory
+        )
+        let payloadURL = workDirectory.appendingPathComponent("concat-payload.json")
+        let payloadData = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+        try payloadData.write(to: payloadURL, options: .atomic)
+
+        return try startProcess(payloadURL: payloadURL, jobID: UUID(), onEvent: onEvent)
+    }
+
+    private func startProcess(
+        payloadURL: URL,
+        jobID: UUID,
+        onEvent: @escaping @MainActor (JobEvent) -> Void
+    ) throws -> URL {
         let pipe = Pipe()
         let process = Process()
         process.executableURL = commandConfiguration.executableURL
@@ -147,8 +213,6 @@ public final class PythonJobRunner: PythonJobRunning {
         process.currentDirectoryURL = commandConfiguration.currentDirectoryURL
         process.standardOutput = pipe
         process.standardError = pipe
-
-        let jobID = UUID()
 
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -187,7 +251,7 @@ public final class PythonJobRunner: PythonJobRunning {
             throw error
         }
 
-        return workDirectory
+        return payloadURL.deletingLastPathComponent()
     }
 
     public func cancel() {

@@ -241,6 +241,7 @@ final class PythonJobRunnerTests: XCTestCase {
             workDirectory: workDirectory
         )
 
+        XCTAssertEqual(payload["operation"] as? String, "generate_segments")
         XCTAssertEqual(payload["python"] as? String, AppPaths.indexTTSPython.path)
         XCTAssertEqual(payload["index_root"] as? String, AppPaths.indexTTSRoot.path)
         XCTAssertEqual(payload["segments"] as? [String], ["第一段。"])
@@ -259,6 +260,25 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertEqual(generation?["repetition_penalty"] as? Double, 1.2)
         XCTAssertEqual(generation?["length_penalty"] as? Double, 0.7)
         XCTAssertEqual(generation?["max_mel_tokens"] as? Int, 512)
+    }
+
+    func testConcatPayloadUsesSelectedAudioSegmentsAndManagedOutput() {
+        let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-project", isDirectory: true)
+        let splitSettings = SplitSettings(silenceMilliseconds: 325)
+        let outputURL = workDirectory.appendingPathComponent("combined.wav")
+
+        let payload = PythonJobPayload.makeConcatenation(
+            audioPaths: ["/tmp/segment-1.wav", "/tmp/segment-3.wav"],
+            outputURL: outputURL,
+            splitSettings: splitSettings,
+            workDirectory: workDirectory
+        )
+
+        XCTAssertEqual(payload["operation"] as? String, "concat_audio")
+        XCTAssertEqual(payload["audio_segments"] as? [String], ["/tmp/segment-1.wav", "/tmp/segment-3.wav"])
+        XCTAssertEqual(payload["output"] as? String, outputURL.path)
+        XCTAssertEqual(payload["work_dir"] as? String, workDirectory.path)
+        XCTAssertEqual(payload["silence_ms"] as? Int, 325)
     }
 
     func testPayloadOmitsNilGenerationParametersAndIncludesEmotionFields() {

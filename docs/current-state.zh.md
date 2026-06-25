@@ -17,8 +17,11 @@
 - 编辑分段，支持新增、删除、空段提示和字符数显示。
 - 自动保存有内容的项目，并维护已有项目列表。
 - 生成页选择输出 WAV、模型目录、设备、静音间隔和高级生成参数。
+- 生成页先生成分段音频，完成后进入音频审核列表；每条可试听、重新生成、删除、导出，并可勾选参与合成。
+- 合成由用户手动触发，默认使用当前勾选且已生成的音频；支持导出单条、所选、全部和最终合成音频。
 - 音色库支持新建、选择、编辑、删除；音频文件复制到应用托管目录。
 - 通过 Python 后端串行调用 IndexTTS，使用 JSON payload 和 JSONL 事件汇报进度。
+- 项目音频放在项目专属目录；删除项目会删除该项目托管的分段音频和合成音频。
 - 生成中可取消；取消后忽略旧事件，避免污染下一次任务。
 
 ## 架构摘要
@@ -26,14 +29,15 @@
 - `TaskStore` 是根状态和动作入口，连接 UI、持久化、拆分和生成。
 - `ProjectLibraryStore` 保存项目快照，供“已有项目”列表恢复；当前不再维护独立 `recent-task.json`。
 - `VoicePresetStore` 保存音色元数据，并管理 `Application Support/TTScc/voices` 下的音频文件。
-- `PythonJobRunner` 创建任务工作目录、写 `payload.json`、启动后端脚本并解析事件。
-- `backend/ttscc_backend.py` 写 IndexTTS batch/concat manifest，调用 IndexTTS，并输出结构化事件。
+- `PythonJobRunner` 创建任务工作目录、写 `payload.json`/`concat-payload.json`、启动后端脚本并解析事件。
+- `backend/ttscc_backend.py` 支持 `generate_segments` 与 `concat_audio` 两种 operation；旧 `full_job` 仍保留兼容。
 
 ## 常改文件
 
 - 导入体验：`Sources/TTScc/Views/ImportView.swift`、`Sources/TTScc/Services/TextFileImporter.swift`
 - 分段逻辑：`Sources/TTScc/Services/TextSplitter.swift`、`Sources/TTScc/Views/SegmentEditorView.swift`
 - 生成流程：`Sources/TTScc/Views/GenerateView.swift`、`Sources/TTScc/Views/GenerationProgressView.swift`、`Sources/TTScc/Services/PythonJobRunner.swift`
+- 生成音频状态：`Sources/TTScc/Models/GeneratedAudio.swift`、`Sources/TTScc/Stores/TaskStore.swift`
 - 音色库：`Sources/TTScc/Models/VoicePreset.swift`、`Sources/TTScc/Services/VoicePresetStore.swift`、`Sources/TTScc/Views/VoiceLibrarySheet.swift`
 - 项目恢复：`Sources/TTScc/Services/ProjectLibraryStore.swift`、`Sources/TTScc/Stores/TaskStore.swift`
 - 本机路径：`Sources/TTScc/Support/Paths.swift`
@@ -48,6 +52,7 @@
 - 文本统计：`Tests/TTSccTests/TextStatisticsTests.swift`
 - 拆分：`Tests/TTSccTests/TextSplitterTests.swift`
 - Python runner：`Tests/TTSccTests/PythonJobRunnerTests.swift`
+- 音频审核、合成选择和项目音频清理：`Tests/TTSccTests/TaskStoreTests.swift`
 - 后端脚本：`BackendTests/test_ttscc_backend.py`
 
 ## 默认验证
@@ -67,3 +72,8 @@ GUI 默认不远程验证。涉及界面行为时，最终写 `GUI manual check:
 - 新功能优先写短中文 spec/plan，不继续往 1000 行历史计划里追加。
 - 新设计写入 `docs/superpowers/specs/YYYY-MM-DD-<feature>-design.zh.md`。
 - 新计划写入 `docs/superpowers/plans/YYYY-MM-DD-<feature>.zh.md`。
+
+## 近期新功能文档
+
+- `docs/superpowers/specs/2026-06-25-audio-review-design.zh.md`：音频审核与手动合成设计。
+- `docs/superpowers/plans/2026-06-25-audio-review.zh.md`：音频审核与手动合成实现计划。

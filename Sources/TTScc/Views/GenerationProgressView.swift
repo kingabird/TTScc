@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GenerationProgressView: View {
     @Bindable var store: TaskStore
+    @State private var showLogs = false
 
     private var progress: Double {
         guard store.totalSegments > 0 else { return 0 }
@@ -49,40 +50,20 @@ struct GenerationProgressView: View {
                     .textSelection(.enabled)
             }
 
-            if !store.generationSegmentProgresses.isEmpty || !store.logs.isEmpty {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        if !store.generationSegmentProgresses.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("分段生成进度")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-
-                                ForEach(store.generationSegmentProgresses) { segment in
-                                    SegmentProgressRow(segment: segment)
-                                }
-                            }
-                        }
-
-                        if !store.logs.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("关键日志")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.secondary)
-
-                                ForEach(Array(store.logs.enumerated()), id: \.offset) { _, line in
-                                    Text(line)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                            }
+            if !store.logs.isEmpty {
+                DisclosureGroup("诊断日志", isExpanded: $showLogs) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(store.logs.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .padding(10)
+                    .padding(.top, 8)
                 }
-                .frame(minHeight: 120, maxHeight: 220)
+                .padding(10)
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
             }
         }
@@ -101,6 +82,8 @@ struct GenerationProgressView: View {
             "正在拆分"
         case .generatingSegments:
             "正在生成音频"
+        case .awaitingConcat:
+            "等待合成"
         case .concatenating:
             "正在合并音频"
         case .completed:
@@ -120,6 +103,8 @@ struct GenerationProgressView: View {
             "scissors"
         case .generatingSegments:
             "waveform"
+        case .awaitingConcat:
+            "waveform.badge.checkmark"
         case .concatenating:
             "waveform.path"
         case .completed:

@@ -10,6 +10,7 @@ public struct ProjectSnapshot: Codable, Equatable {
     public var completedSegments: Int
     public var totalSegments: Int
     public var currentSegmentPreview: String
+    public var generatedAudios: [GeneratedAudio]
     public var finalOutputPath: String?
     public var errorMessage: String?
     public var logs: [String]
@@ -24,6 +25,7 @@ public struct ProjectSnapshot: Codable, Equatable {
         completedSegments: Int = 0,
         totalSegments: Int = 0,
         currentSegmentPreview: String = "",
+        generatedAudios: [GeneratedAudio] = [],
         finalOutputPath: String? = nil,
         errorMessage: String? = nil,
         logs: [String] = []
@@ -37,6 +39,7 @@ public struct ProjectSnapshot: Codable, Equatable {
         self.completedSegments = completedSegments
         self.totalSegments = totalSegments
         self.currentSegmentPreview = currentSegmentPreview
+        self.generatedAudios = generatedAudios
         self.finalOutputPath = finalOutputPath
         self.errorMessage = errorMessage
         self.logs = logs
@@ -52,6 +55,7 @@ public struct ProjectSnapshot: Codable, Equatable {
         case completedSegments
         case totalSegments
         case currentSegmentPreview
+        case generatedAudios
         case finalOutputPath
         case errorMessage
         case logs
@@ -68,6 +72,7 @@ public struct ProjectSnapshot: Codable, Equatable {
         completedSegments = try container.decodeIfPresent(Int.self, forKey: .completedSegments) ?? 0
         totalSegments = try container.decodeIfPresent(Int.self, forKey: .totalSegments) ?? 0
         currentSegmentPreview = try container.decodeIfPresent(String.self, forKey: .currentSegmentPreview) ?? ""
+        generatedAudios = try container.decodeIfPresent([GeneratedAudio].self, forKey: .generatedAudios) ?? []
         finalOutputPath = try container.decodeIfPresent(String.self, forKey: .finalOutputPath)
         errorMessage = try container.decodeIfPresent(String.self, forKey: .errorMessage)
         logs = try container.decodeIfPresent([String].self, forKey: .logs) ?? []
@@ -130,9 +135,13 @@ public struct ProjectLibraryStore {
         try save(projects)
     }
 
-    public func deleteProject(_ projectID: UUID) throws {
-        let projects = try loadProjects().filter { $0.id != projectID }
-        try save(projects)
+    @discardableResult
+    public func deleteProject(_ projectID: UUID) throws -> SavedProject? {
+        let projects = try loadProjects()
+        let deletedProject = projects.first { $0.id == projectID }
+        let remainingProjects = projects.filter { $0.id != projectID }
+        try save(remainingProjects)
+        return deletedProject
     }
 
     private func save(_ projects: [SavedProject]) throws {

@@ -22,6 +22,7 @@
 ## 当前模块索引
 
 - `Sources/TTScc/Stores/TaskStore.swift`：根状态、项目保存、音色库、拆分、生成和进度事件处理。
+- `Sources/TTScc/Models/GeneratedAudio.swift`：项目内分段音频、勾选状态和生成状态模型。
 - `Sources/TTScc/Services/ProjectLibraryStore.swift`：已有项目列表、项目快照和自动保存持久化。
 - `Sources/TTScc/Services/VoicePresetStore.swift`：音色预设和托管音频文件持久化。
 - `Sources/TTScc/Services/PythonJobRunner.swift`：Python 后端进程和 JSONL 事件解析。

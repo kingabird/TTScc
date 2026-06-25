@@ -115,6 +115,26 @@ def batch_rows_for(payload, segments):
 def run_job(args):
     payload = load_payload(args.payload)
     validate_emotion_sources(payload)
+    operation = payload.get("operation", "full_job")
+
+    if operation == "generate_segments":
+        run_generate_segments(args, payload)
+        return
+
+    if operation == "concat_audio":
+        run_concat_audio(args, payload)
+        return
+
+    if operation != "full_job":
+        raise ValueError(f"Unsupported operation: {operation}")
+
+    generated_audio_paths = run_generate_segments(args, payload, emit_completion=False)
+    run_concat_audio(args, payload, audio_segments=generated_audio_paths)
+    emit({"type": "job_completed", "output": str(Path(payload["output"]))})
+
+
+def run_generate_segments(args, payload, emit_completion=True):
+    validate_emotion_sources(payload)
 
     segments = [segment_text(segment) for segment in payload.get("segments", [])]
     segments = [segment for segment in segments if segment]
@@ -124,16 +144,12 @@ def run_job(args):
     work_dir = Path(payload["work_dir"])
     segments_dir = work_dir / "segments"
     batch_file = work_dir / "batch.jsonl"
-    concat_file = work_dir / "concat.jsonl"
-    output = Path(payload["output"])
     model_dir = Path(payload["model_dir"])
     device = payload["device"]
-    silence_ms = payload.get("silence_ms", 250)
     command_base = index_command(args, payload)
     command_cwd = None if args.index_command else Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)
 
     segments_dir.mkdir(parents=True, exist_ok=True)
-    output.parent.mkdir(parents=True, exist_ok=True)
 
     write_jsonl(batch_file, batch_rows_for(payload, segments))
 
@@ -179,6 +195,27 @@ def run_job(args):
     if completed != len(segments):
         raise RuntimeError(f"Expected {len(segments)} generated segments, got {completed}")
 
+    if emit_completion:
+        emit({"type": "segments_completed", "total": len(segments)})
+
+    return generated_audio_paths
+
+
+def run_concat_audio(args, payload, audio_segments=None):
+    work_dir = Path(payload["work_dir"])
+    concat_file = work_dir / "concat.jsonl"
+    output = Path(payload["output"])
+    silence_ms = payload.get("silence_ms", 250)
+    command_base = index_command(args, payload)
+    command_cwd = None if args.index_command else Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)
+    generated_audio_paths = audio_segments or payload.get("audio_segments") or []
+    generated_audio_paths = [str(path) for path in generated_audio_paths if str(path).strip()]
+    if not generated_audio_paths:
+        raise ValueError("Payload must include at least one audio segment")
+
+    work_dir.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
     concat_rows = [
         {
             "audio": audio_path,
@@ -188,7 +225,7 @@ def run_job(args):
     ]
     write_jsonl(concat_file, concat_rows)
 
-    emit({"type": "concat_started", "total": len(segments)})
+    emit({"type": "concat_started", "total": len(generated_audio_paths)})
     concat_command = [
         *command_base,
         "concat",
@@ -201,7 +238,8 @@ def run_job(args):
     for _raw_line in run_and_stream(concat_command, command_cwd):
         pass
 
-    emit({"type": "job_completed", "output": str(output)})
+    if audio_segments is None:
+        emit({"type": "job_completed", "output": str(output)})
 
 
 def main(argv=None):

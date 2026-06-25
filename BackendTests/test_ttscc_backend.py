@@ -167,6 +167,75 @@ def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
     ]
 
 
+def test_generate_segments_operation_does_not_concat(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    output = tmp_path / "final.wav"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "generate_segments",
+        "segments": ["第一段。", "第二段。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(output),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+        "silence_ms": 400,
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert not any(event["type"] == "concat_started" for event in progress_events)
+    assert progress_events[-1] == {"type": "segments_completed", "total": 2}
+    assert not output.exists()
+    assert not (work_dir / "concat.jsonl").exists()
+
+
+def test_concat_audio_operation_uses_selected_audio_segments(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    output = tmp_path / "selected.wav"
+    payload_path = tmp_path / "payload.json"
+    audio_one = tmp_path / "segment-0001.wav"
+    audio_three = tmp_path / "segment-0003.wav"
+    audio_one.write_bytes(b"one")
+    audio_three.write_bytes(b"three")
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "concat_audio",
+        "audio_segments": [str(audio_one), str(audio_three)],
+        "output": str(output),
+        "work_dir": str(work_dir),
+        "silence_ms": 350,
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert progress_events[0] == {"type": "concat_started", "total": 2}
+    assert progress_events[-1] == {"type": "job_completed", "output": str(output)}
+    assert read_jsonl(work_dir / "concat.jsonl") == [
+        {"audio": str(audio_one), "silence_after_ms": 350},
+        {"audio": str(audio_three), "silence_after_ms": 350},
+    ]
+
+
 def test_missing_silence_ms_defaults_concat_rows_to_250(tmp_path):
     repo_root = Path(__file__).resolve().parents[1]
     backend = repo_root / "backend" / "ttscc_backend.py"
