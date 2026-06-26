@@ -16,8 +16,11 @@
 - 按最小/最大字符数拆分文本。
 - 编辑分段，支持新增、删除、空段提示和字符数显示。
 - 自动保存有内容的项目，并维护已有项目列表。
-- 生成页选择输出 WAV、设备、静音间隔和高级生成参数；模型目录作为高级覆盖项保留。
-- 侧边栏“后端设置”只配置 IndexTTS 目录；Python 路径和默认模型目录由该目录自动推导，生成页高级参数保留模型目录覆盖项。
+- 生成页使用统一“生成参数”模块，分为“常用”和“高级”两个标签；常用包含段间静音、Temperature、Top-p、Top-k、Repetition penalty 和音色设置。
+- 生成参数都有明确系统默认值和 UI 区间限制；可一键重置参数，重置不影响当前音色。
+- Emotion weight 有默认值，但只有填写 Emotion audio/text/vector 任一情绪来源时才会传给后端。
+- 运算设备默认“自动”，自动时不向 `indextts.cli_v2` 传 `--device`，由 IndexTTS 自动选择 CUDA/XPU/MPS/CPU；高级标签可手动指定 MPS、CPU 或 CUDA。
+- 侧边栏“后端设置”配置 IndexTTS 目录和模型目录；Python 路径由 IndexTTS 目录自动推导，模型目录留空时使用 `<IndexTTS 目录>/checkpoints`。
 - 生成页先生成分段音频，完成后进入音频审核列表；列表不显示文件路径，每条可编辑文本、试听、重新生成、删除、导出，并可勾选参与合成。
 - 已生成条目编辑文本后会标记为待重新生成，并清掉最终合成结果；重新生成单条或全部前会二次确认。
 - 单条试听会停止上一条正在播放的音频，避免多次点击导致重叠播放。
@@ -32,7 +35,7 @@
 - `TaskStore` 是根状态和动作入口，连接 UI、持久化、拆分和生成。
 - `ProjectLibraryStore` 保存项目快照，供“已有项目”列表恢复；当前不再维护独立 `recent-task.json`。
 - `VoicePresetStore` 保存音色元数据，并管理 `Application Support/TTScc/voices` 下的音频文件。
-- `BackendSettingsStore` 保存本机 IndexTTS 目录配置；当前只支持本地进程模式，不支持 HTTP 后端。
+- `BackendSettingsStore` 保存本机 IndexTTS 目录和模型目录配置；当前只支持本地进程模式，不支持 HTTP 后端。
 - `PythonJobRunner` 创建任务工作目录、写 `payload.json`/`concat-payload.json`、启动后端脚本并解析事件。
 - `backend/ttscc_backend.py` 支持 `generate_segments` 与 `concat_audio` 两种 operation；旧 `full_job` 仍保留兼容。
 

@@ -25,16 +25,22 @@ public enum PythonJobPayload {
             "voice": generationSettings.voicePath,
             "output": generationSettings.outputPath,
             "work_dir": workDirectory.path,
-            "model_dir": generationSettings.modelDirectory,
-            "device": generationSettings.device,
+            "model_dir": backendSettings.defaultModelDirectoryPath,
             "silence_ms": splitSettings.silenceMilliseconds,
             "generation": generation
         ]
 
+        if generationSettings.device != "auto" {
+            payload["device"] = generationSettings.device
+        }
         payload["emotion_audio"] = generationSettings.emotionAudio
         payload["emotion_text"] = generationSettings.emotionText
         payload["emotion_vector"] = generationSettings.emotionVector
-        payload["emotion_weight"] = generationSettings.emotionWeight
+        if generationSettings.emotionAudio != nil
+            || generationSettings.emotionText != nil
+            || generationSettings.emotionVector != nil {
+            payload["emotion_weight"] = generationSettings.emotionWeight
+        }
 
         return payload
     }

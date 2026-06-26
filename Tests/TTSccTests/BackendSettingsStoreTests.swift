@@ -9,9 +9,22 @@ final class BackendSettingsStoreTests: XCTestCase {
         XCTAssertEqual(settings.defaultModelDirectoryPath, "/tmp/index-tts/checkpoints")
     }
 
+    func testBackendSettingsUsesModelDirectoryOverrideWhenProvided() {
+        let settings = BackendSettings(
+            indexTTSRootPath: "/tmp/index-tts",
+            modelDirectoryPath: "/tmp/custom-model"
+        )
+
+        XCTAssertEqual(settings.derivedModelDirectoryPath, "/tmp/index-tts/checkpoints")
+        XCTAssertEqual(settings.defaultModelDirectoryPath, "/tmp/custom-model")
+    }
+
     func testBackendSettingsStorePersistsAndLoadsSettings() throws {
         let store = BackendSettingsStore(fileURL: temporarySettingsURL())
-        let settings = BackendSettings(indexTTSRootPath: "/tmp/custom-index-tts")
+        let settings = BackendSettings(
+            indexTTSRootPath: "/tmp/custom-index-tts",
+            modelDirectoryPath: "/tmp/custom-model"
+        )
 
         try store.save(settings)
 

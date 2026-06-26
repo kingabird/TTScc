@@ -93,21 +93,23 @@ def validate_emotion_sources(payload):
 
 
 def batch_rows_for(payload, segments):
-    emotion_fields = [
+    emotion_source_fields = [
         "emotion_audio",
         "emotion_text",
         "emotion_vector",
-        "emotion_weight",
     ]
+    has_emotion_source = any(payload.get(field) is not None for field in emotion_source_fields)
     rows = []
     for text in segments:
         row = {
             "text": text,
             "voice": payload["voice"],
         }
-        for field in emotion_fields:
+        for field in emotion_source_fields:
             if payload.get(field) is not None:
                 row[field] = payload[field]
+        if has_emotion_source and payload.get("emotion_weight") is not None:
+            row["emotion_weight"] = payload["emotion_weight"]
         rows.append(row)
     return rows
 
@@ -145,7 +147,7 @@ def run_generate_segments(args, payload, emit_completion=True):
     segments_dir = work_dir / "segments"
     batch_file = work_dir / "batch.jsonl"
     model_dir = Path(payload["model_dir"])
-    device = payload["device"]
+    device = payload.get("device")
     command_base = index_command(args, payload)
     command_cwd = None if args.index_command else Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)
 
@@ -166,14 +168,14 @@ def run_generate_segments(args, payload, emit_completion=True):
         "segment",
         "--model-dir",
         str(model_dir),
-        "--device",
-        str(device),
         "--no-fp16",
         "--no-deepspeed",
         "--no-cuda-kernel",
         "--force",
         *generation_args(payload),
     ]
+    if device:
+        batch_command.extend(["--device", str(device)])
     completed = 0
     generated_audio_paths = []
     for raw_line in run_and_stream(batch_command, command_cwd):

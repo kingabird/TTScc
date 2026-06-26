@@ -163,6 +163,7 @@ private extension SidebarSection {
 private struct BackendSettingsView: View {
     @Bindable var store: TaskStore
     @State private var draftRootPath = ""
+    @State private var draftModelDirectoryPath = ""
     @State private var checks: [BackendSettingsCheck] = []
 
     var body: some View {
@@ -171,7 +172,7 @@ private struct BackendSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("后端设置")
                         .font(.title2.weight(.semibold))
-                    Text("只需选择 IndexTTS 目录，Python 和默认模型目录会自动推导。")
+                    Text("配置本机 IndexTTS 目录和模型目录。Python 路径会自动推导。")
                         .foregroundStyle(.secondary)
                 }
 
@@ -196,7 +197,26 @@ private struct BackendSettingsView: View {
                     }
 
                     derivedPathRow("Python", value: store.backendSettings.indexTTSPythonPath)
-                    derivedPathRow("默认模型目录", value: store.backendSettings.defaultModelDirectoryPath)
+                    derivedPathRow("推导模型目录", value: store.backendSettings.derivedModelDirectoryPath)
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text("模型目录")
+                            .frame(width: 120, alignment: .leading)
+                        TextField("留空使用推导模型目录", text: $draftModelDirectoryPath)
+                            .textFieldStyle(.roundedBorder)
+
+                        Button {
+                            saveDraftModelDirectory()
+                        } label: {
+                            Label("保存", systemImage: "checkmark")
+                        }
+
+                        Button {
+                            chooseModelDirectory()
+                        } label: {
+                            Label("选择", systemImage: "folder")
+                        }
+                    }
+                    derivedPathRow("当前模型目录", value: store.backendSettings.defaultModelDirectoryPath)
                     derivedPathRow("后端脚本", value: AppPaths.backendScript.path)
 
                     HStack(spacing: 10) {
@@ -209,6 +229,7 @@ private struct BackendSettingsView: View {
                         Button {
                             store.resetBackendSettingsToDefault()
                             draftRootPath = store.backendSettings.indexTTSRootPath
+                            draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
                             checks = store.backendSettingsChecks()
                         } label: {
                             Label("恢复默认", systemImage: "arrow.counterclockwise")
@@ -258,6 +279,7 @@ private struct BackendSettingsView: View {
         }
         .onAppear {
             draftRootPath = store.backendSettings.indexTTSRootPath
+            draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
             checks = store.backendSettingsChecks()
         }
     }
@@ -281,9 +303,22 @@ private struct BackendSettingsView: View {
         saveDraftPath()
     }
 
+    private func chooseModelDirectory() {
+        guard let url = FilePanel.openDirectory() else { return }
+        draftModelDirectoryPath = url.path
+        saveDraftModelDirectory()
+    }
+
     private func saveDraftPath() {
         store.updateBackendIndexTTSRootPath(draftRootPath)
         draftRootPath = store.backendSettings.indexTTSRootPath
+        draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
+        checks = store.backendSettingsChecks()
+    }
+
+    private func saveDraftModelDirectory() {
+        store.updateBackendModelDirectoryPath(draftModelDirectoryPath)
+        draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
         checks = store.backendSettingsChecks()
     }
 }

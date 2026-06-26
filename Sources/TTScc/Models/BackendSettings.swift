@@ -2,9 +2,11 @@ import Foundation
 
 public struct BackendSettings: Codable, Equatable {
     public var indexTTSRootPath: String
+    public var modelDirectoryPath: String?
 
-    public init(indexTTSRootPath: String) {
+    public init(indexTTSRootPath: String, modelDirectoryPath: String? = nil) {
         self.indexTTSRootPath = indexTTSRootPath
+        self.modelDirectoryPath = modelDirectoryPath
     }
 
     public var indexTTSRootURL: URL {
@@ -23,10 +25,15 @@ public struct BackendSettings: Codable, Equatable {
         URL(fileURLWithPath: indexTTSPythonPath)
     }
 
-    public var defaultModelDirectoryPath: String {
+    public var derivedModelDirectoryPath: String {
         indexTTSRootURL
             .appendingPathComponent("checkpoints", isDirectory: true)
             .path
+    }
+
+    public var defaultModelDirectoryPath: String {
+        let trimmedModelDirectoryPath = modelDirectoryPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmedModelDirectoryPath.isEmpty ? derivedModelDirectoryPath : trimmedModelDirectoryPath
     }
 
     public static let `default` = BackendSettings(indexTTSRootPath: AppPaths.defaultIndexTTSRoot.path)

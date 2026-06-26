@@ -1,6 +1,22 @@
 import AppKit
 import SwiftUI
 
+private enum GenerationParameterTab: String, CaseIterable, Identifiable {
+    case common
+    case advanced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .common:
+            "常用"
+        case .advanced:
+            "高级"
+        }
+    }
+}
+
 extension NSSound: PlayableAudio {
     func playAudio() {
         play()
@@ -13,7 +29,7 @@ extension NSSound: PlayableAudio {
 
 struct GenerateView: View {
     @Bindable var store: TaskStore
-    @State private var showAdvanced = false
+    @State private var selectedParameterTab: GenerationParameterTab = .common
     @State private var showVoiceLibrary = false
     @State private var voiceLibraryStartsWithEditor = false
     @State private var pendingDeleteAudio: GeneratedAudio?
@@ -49,34 +65,7 @@ struct GenerateView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionHeader("音色", detail: "选择克隆音频，保存为常用音色后可在下次生成时直接复用。")
-
-                    voicePresetControls
-                }
-                .padding(16)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
-                }
-
-                VStack(alignment: .leading, spacing: 14) {
-                    sectionHeader("生成设置", detail: "常用参数放在这里，高级参数保持折叠。")
-
-                    generationParameterRow
-
-                    DisclosureGroup("高级参数", isExpanded: $showAdvanced) {
-                        AdvancedGenerationSettingsView(settings: $store.generationSettings)
-                            .padding(.top, 10)
-                    }
-                }
-                .padding(16)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
-                }
+                generationSettingsModule
 
                 GenerationProgressView(store: store)
 
@@ -218,19 +207,106 @@ struct GenerateView: View {
         }
     }
 
-    private var voicePresetControls: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text("当前音色")
-                .frame(width: 120, alignment: .leading)
+    private var generationSettingsModule: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionHeader("生成参数", detail: "常用参数和音色放在同一区域，更多控制放在高级标签。")
 
-            HStack(spacing: 10) {
+                Spacer()
+
+                Button {
+                    store.resetGenerationParameters()
+                } label: {
+                    Label("重置参数", systemImage: "arrow.counterclockwise")
+                }
+            }
+
+            Picker("参数标签", selection: $selectedParameterTab) {
+                ForEach(GenerationParameterTab.allCases) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 240)
+
+            switch selectedParameterTab {
+            case .common:
+                commonGenerationSettings
+            case .advanced:
+                AdvancedGenerationSettingsView(settings: $store.generationSettings)
+            }
+        }
+        .padding(16)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        }
+    }
+
+    private var commonGenerationSettings: some View {
+        HStack(alignment: .top, spacing: 22) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
+                BoundedIntParameterRow(
+                    title: "段间静音",
+                    value: $store.splitSettings.silenceMilliseconds,
+                    range: 0...5000,
+                    step: 50,
+                    suffix: "毫秒"
+                )
+                BoundedDoubleParameterRow(
+                    title: "Temperature",
+                    value: $store.generationSettings.temperature,
+                    range: 0.1...2.0,
+                    step: 0.1,
+                    fractionDigits: 1
+                )
+                BoundedDoubleParameterRow(
+                    title: "Top-p",
+                    value: $store.generationSettings.topP,
+                    range: 0.1...1.0,
+                    step: 0.05,
+                    fractionDigits: 2
+                )
+                BoundedIntParameterRow(
+                    title: "Top-k",
+                    value: $store.generationSettings.topK,
+                    range: 1...100,
+                    step: 1
+                )
+                BoundedDoubleParameterRow(
+                    title: "Repetition penalty",
+                    value: $store.generationSettings.repetitionPenalty,
+                    range: 1.0...20.0,
+                    step: 0.5,
+                    fractionDigits: 1
+                )
+            }
+
+            Spacer(minLength: 12)
+
+            voicePresetPanel
+                .frame(width: 320)
+        }
+    }
+
+    private var voicePresetPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: currentVoicePreset == nil ? "waveform.circle" : "checkmark.circle.fill")
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(currentVoicePreset == nil ? Color.secondary : Color.green)
 
+                Text("当前音色")
+                    .font(.headline)
+
+                Spacer()
+            }
+
+            HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(currentVoiceTitle)
-                        .font(.headline)
+                        .font(.callout.weight(.semibold))
                     Text(currentVoiceDetail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -240,12 +316,6 @@ struct GenerateView: View {
 
                 Spacer()
             }
-            .padding(12)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.secondary.opacity(0.14), lineWidth: 1)
-            }
 
             Button {
                 voiceLibraryStartsWithEditor = false
@@ -254,36 +324,11 @@ struct GenerateView: View {
                 Label("音色库", systemImage: "rectangle.grid.2x2")
             }
         }
-    }
-
-    private var generationParameterRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 22) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("运算设备")
-                    .frame(width: 120, alignment: .leading)
-                Picker("运算设备", selection: $store.generationSettings.device) {
-                    Text("MPS").tag("mps")
-                    Text("CPU").tag("cpu")
-                    Text("CUDA").tag("cuda")
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 220)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("静音间隔")
-                    .foregroundStyle(.secondary)
-                Stepper(value: $store.splitSettings.silenceMilliseconds, in: 0...5000, step: 50) {
-                    TextField("静音间隔", value: $store.splitSettings.silenceMilliseconds, format: .number)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 92)
-                }
-                Text("毫秒")
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
+        .padding(12)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.14), lineWidth: 1)
         }
     }
 
@@ -662,47 +707,47 @@ private struct AdvancedGenerationSettingsView: View {
     var body: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
             GridRow {
-                Text("模型目录覆盖")
-                HStack(spacing: 8) {
-                    TextField("模型目录", text: $settings.modelDirectory)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(minWidth: 300)
-                    Button {
-                        chooseModelDirectory()
-                    } label: {
-                        Label("选择", systemImage: "folder")
-                    }
+                Text("运算设备")
+                Picker("运算设备", selection: $settings.device) {
+                    Text("自动").tag("auto")
+                    Text("MPS").tag("mps")
+                    Text("CPU").tag("cpu")
+                    Text("CUDA").tag("cuda")
                 }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 260)
             }
-            optionalDoubleRow("Temperature", value: $settings.temperature)
-            optionalDoubleRow("Top-p", value: $settings.topP)
-            optionalIntRow("Top-k", value: $settings.topK)
-            optionalIntRow("Num beams", value: $settings.numBeams)
-            optionalDoubleRow("Repetition penalty", value: $settings.repetitionPenalty)
-            optionalDoubleRow("Length penalty", value: $settings.lengthPenalty)
-            optionalIntRow("Max mel tokens", value: $settings.maxMelTokens)
+
+            BoundedIntParameterRow(
+                title: "Num beams",
+                value: $settings.numBeams,
+                range: 1...10,
+                step: 1
+            )
+            BoundedDoubleParameterRow(
+                title: "Length penalty",
+                value: $settings.lengthPenalty,
+                range: 0.1...5.0,
+                step: 0.1,
+                fractionDigits: 1
+            )
+            BoundedIntParameterRow(
+                title: "Max mel tokens",
+                value: $settings.maxMelTokens,
+                range: 100...3000,
+                step: 50
+            )
             optionalStringRow("Emotion audio", value: $settings.emotionAudio)
             optionalStringRow("Emotion text", value: $settings.emotionText)
             optionalStringRow("Emotion vector", value: $settings.emotionVector)
-            optionalDoubleRow("Emotion weight", value: $settings.emotionWeight)
-        }
-    }
-
-    private func optionalDoubleRow(_ title: String, value: Binding<Double?>) -> some View {
-        GridRow {
-            Text(title)
-            TextField(title, value: value, format: .number)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 160)
-        }
-    }
-
-    private func optionalIntRow(_ title: String, value: Binding<Int?>) -> some View {
-        GridRow {
-            Text(title)
-            TextField(title, value: value, format: .number)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 160)
+            BoundedDoubleParameterRow(
+                title: "Emotion weight",
+                value: $settings.emotionWeight,
+                range: 0.0...1.0,
+                step: 0.05,
+                fractionDigits: 2
+            )
         }
     }
 
@@ -717,9 +762,73 @@ private struct AdvancedGenerationSettingsView: View {
             .frame(minWidth: 300)
         }
     }
+}
 
-    private func chooseModelDirectory() {
-        guard let url = FilePanel.openDirectory() else { return }
-        settings.modelDirectory = url.path
+private struct BoundedDoubleParameterRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    var fractionDigits: Int = 1
+    var suffix: String?
+
+    private var boundedValue: Binding<Double> {
+        Binding(
+            get: { value },
+            set: { value = min(max($0, range.lowerBound), range.upperBound) }
+        )
+    }
+
+    var body: some View {
+        GridRow {
+            Text(title)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Stepper(value: boundedValue, in: range, step: step) {
+                    TextField(
+                        title,
+                        value: boundedValue,
+                        format: .number.precision(.fractionLength(fractionDigits))
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 96)
+                }
+                if let suffix {
+                    Text(suffix)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct BoundedIntParameterRow: View {
+    let title: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    let step: Int
+    var suffix: String?
+
+    private var boundedValue: Binding<Int> {
+        Binding(
+            get: { value },
+            set: { value = min(max($0, range.lowerBound), range.upperBound) }
+        )
+    }
+
+    var body: some View {
+        GridRow {
+            Text(title)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Stepper(value: boundedValue, in: range, step: step) {
+                    TextField(title, value: boundedValue, format: .number)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 96)
+                }
+                if let suffix {
+                    Text(suffix)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }

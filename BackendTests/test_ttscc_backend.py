@@ -167,6 +167,62 @@ def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
     ]
 
 
+def test_generate_segments_omits_device_argument_when_payload_device_missing(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "generate_segments",
+        "segments": ["你好，世界。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "silence_ms": 400,
+        "generation": {"temperature": 1.0},
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "Generated:" in result.stdout
+
+
+def test_generate_segments_ignores_emotion_weight_without_emotion_source(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "generate_segments",
+        "segments": ["你好，世界。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "silence_ms": 250,
+        "emotion_weight": 1.0,
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_jsonl(work_dir / "batch.jsonl") == [
+        {"text": "你好，世界。", "voice": "/tmp/voice.wav"},
+    ]
+
+
 def test_generate_segments_operation_does_not_concat(tmp_path):
     repo_root = Path(__file__).resolve().parents[1]
     backend = repo_root / "backend" / "ttscc_backend.py"

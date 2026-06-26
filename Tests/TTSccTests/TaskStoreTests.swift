@@ -52,19 +52,24 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertTrue(try projectLibraryStore.loadProjects().isEmpty)
     }
 
-    func testNewProjectUsesConfiguredBackendDefaultModelDirectory() throws {
+    func testNewProjectKeepsDefaultGenerationParametersWhenBackendChanges() throws {
         let backendSettingsStore = BackendSettingsStore(fileURL: temporaryBackendSettingsURL())
-        try backendSettingsStore.save(BackendSettings(indexTTSRootPath: "/tmp/index-tts-custom"))
+        try backendSettingsStore.save(BackendSettings(
+            indexTTSRootPath: "/tmp/index-tts-custom",
+            modelDirectoryPath: "/tmp/index-tts-custom/models"
+        ))
         let store = makeStore(
             runner: FakePythonJobRunner(),
             backendSettingsStore: backendSettingsStore
         )
 
-        store.generationSettings.modelDirectory = "/tmp/project-override"
+        store.generationSettings.temperature = 1.4
         store.startNewProject()
 
         XCTAssertEqual(store.backendSettings.indexTTSRootPath, "/tmp/index-tts-custom")
-        XCTAssertEqual(store.generationSettings.modelDirectory, "/tmp/index-tts-custom/checkpoints")
+        XCTAssertEqual(store.backendSettings.defaultModelDirectoryPath, "/tmp/index-tts-custom/models")
+        XCTAssertEqual(store.generationSettings.temperature, 1.0)
+        XCTAssertEqual(store.generationSettings.device, "auto")
     }
 
     func testStartingNewProjectCancelsRunningGeneration() {

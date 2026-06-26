@@ -220,7 +220,10 @@ final class PythonJobRunnerTests: XCTestCase {
 
     func testPayloadMapsSettingsToBackendKeys() {
         let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
-        let backendSettings = BackendSettings(indexTTSRootPath: "/tmp/index-tts")
+        let backendSettings = BackendSettings(
+            indexTTSRootPath: "/tmp/index-tts",
+            modelDirectoryPath: "/tmp/backend-model"
+        )
         let splitSettings = SplitSettings(minCharacters: 1, maxCharacters: 100, silenceMilliseconds: 375)
         var generationSettings = GenerationSettings()
         generationSettings.voicePath = "/tmp/voice.wav"
@@ -250,7 +253,7 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertEqual(payload["voice"] as? String, "/tmp/voice.wav")
         XCTAssertEqual(payload["output"] as? String, "/tmp/output.wav")
         XCTAssertEqual(payload["work_dir"] as? String, workDirectory.path)
-        XCTAssertEqual(payload["model_dir"] as? String, "/tmp/model")
+        XCTAssertEqual(payload["model_dir"] as? String, "/tmp/backend-model")
         XCTAssertEqual(payload["device"] as? String, "cpu")
         XCTAssertEqual(payload["silence_ms"] as? Int, 375)
 
@@ -262,6 +265,46 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertEqual(generation?["repetition_penalty"] as? Double, 1.2)
         XCTAssertEqual(generation?["length_penalty"] as? Double, 0.7)
         XCTAssertEqual(generation?["max_mel_tokens"] as? Int, 512)
+    }
+
+    func testDefaultGenerationSettingsUseExplicitDefaultsAndAutomaticDevice() {
+        let settings = GenerationSettings()
+
+        XCTAssertEqual(settings.device, "auto")
+        XCTAssertEqual(settings.temperature, 1.0)
+        XCTAssertEqual(settings.topP, 0.8)
+        XCTAssertEqual(settings.topK, 30)
+        XCTAssertEqual(settings.numBeams, 3)
+        XCTAssertEqual(settings.repetitionPenalty, 10.0)
+        XCTAssertEqual(settings.lengthPenalty, 1.0)
+        XCTAssertEqual(settings.maxMelTokens, 600)
+        XCTAssertEqual(settings.emotionWeight, 1.0)
+    }
+
+    func testPayloadOmitsAutomaticDeviceAndUsesDefaultGenerationParameters() {
+        let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
+        var generationSettings = GenerationSettings()
+        generationSettings.voicePath = "/tmp/voice.wav"
+        generationSettings.outputPath = "/tmp/output.wav"
+
+        let payload = PythonJobPayload.make(
+            segments: [Segment(text: "第一段。")],
+            splitSettings: SplitSettings(),
+            generationSettings: generationSettings,
+            backendSettings: BackendSettings(indexTTSRootPath: "/tmp/index-tts"),
+            workDirectory: workDirectory
+        )
+
+        XCTAssertNil(payload["device"])
+        XCTAssertNil(payload["emotion_weight"])
+        let generation = payload["generation"] as? [String: Any]
+        XCTAssertEqual(generation?["temperature"] as? Double, 1.0)
+        XCTAssertEqual(generation?["top_p"] as? Double, 0.8)
+        XCTAssertEqual(generation?["top_k"] as? Int, 30)
+        XCTAssertEqual(generation?["num_beams"] as? Int, 3)
+        XCTAssertEqual(generation?["repetition_penalty"] as? Double, 10.0)
+        XCTAssertEqual(generation?["length_penalty"] as? Double, 1.0)
+        XCTAssertEqual(generation?["max_mel_tokens"] as? Int, 600)
     }
 
     func testConcatPayloadUsesSelectedAudioSegmentsAndManagedOutput() {
@@ -287,13 +330,12 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertEqual(payload["silence_ms"] as? Int, 325)
     }
 
-    func testPayloadOmitsNilGenerationParametersAndIncludesEmotionFields() {
+    func testPayloadIncludesEmotionFields() {
         let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
         let splitSettings = SplitSettings()
         var generationSettings = GenerationSettings()
         generationSettings.voicePath = "/tmp/voice.wav"
         generationSettings.outputPath = "/tmp/output.wav"
-        generationSettings.topP = 0.95
         generationSettings.emotionAudio = "/tmp/emotion.wav"
         generationSettings.emotionText = "calm"
         generationSettings.emotionVector = "[0.1,0.2]"
@@ -308,13 +350,7 @@ final class PythonJobRunnerTests: XCTestCase {
         )
 
         let generation = payload["generation"] as? [String: Any]
-        XCTAssertEqual(generation?["top_p"] as? Double, 0.95)
-        XCTAssertNil(generation?["temperature"])
-        XCTAssertNil(generation?["top_k"])
-        XCTAssertNil(generation?["num_beams"])
-        XCTAssertNil(generation?["repetition_penalty"])
-        XCTAssertNil(generation?["length_penalty"])
-        XCTAssertNil(generation?["max_mel_tokens"])
+        XCTAssertEqual(generation?["top_p"] as? Double, 0.8)
         XCTAssertEqual(payload["emotion_audio"] as? String, "/tmp/emotion.wav")
         XCTAssertEqual(payload["emotion_text"] as? String, "calm")
         XCTAssertEqual(payload["emotion_vector"] as? String, "[0.1,0.2]")

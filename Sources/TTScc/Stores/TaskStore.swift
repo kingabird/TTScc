@@ -58,9 +58,7 @@ public final class TaskStore {
         self.sourceText = ""
         self.segments = []
         self.splitSettings = SplitSettings()
-        var initialGenerationSettings = GenerationSettings()
-        initialGenerationSettings.modelDirectory = loadedBackendSettings.defaultModelDirectoryPath
-        self.generationSettings = initialGenerationSettings
+        self.generationSettings = GenerationSettings()
         self.selectedStep = .import
         self.phase = .idle
         self.completedSegments = 0
@@ -129,26 +127,38 @@ public final class TaskStore {
 
     public func updateBackendIndexTTSRootPath(_ path: String) {
         let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
-        let oldDefaultModelDirectory = backendSettings.defaultModelDirectoryPath
+        let oldDerivedModelDirectory = backendSettings.derivedModelDirectoryPath
         backendSettings.indexTTSRootPath = normalizedPath.isEmpty ? AppPaths.defaultIndexTTSRoot.path : normalizedPath
-        saveBackendSettings()
-
-        if generationSettings.modelDirectory == oldDefaultModelDirectory
-            || generationSettings.modelDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            generationSettings.modelDirectory = backendSettings.defaultModelDirectoryPath
-            saveCurrentProject()
+        if backendSettings.modelDirectoryPath == oldDerivedModelDirectory {
+            backendSettings.modelDirectoryPath = nil
         }
+        saveBackendSettings()
+        saveCurrentProject()
+    }
+
+    public func updateBackendModelDirectoryPath(_ path: String) {
+        let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        backendSettings.modelDirectoryPath = normalizedPath.isEmpty || normalizedPath == backendSettings.derivedModelDirectoryPath
+            ? nil
+            : normalizedPath
+        saveBackendSettings()
+        saveCurrentProject()
     }
 
     public func resetBackendSettingsToDefault() {
-        let oldDefaultModelDirectory = backendSettings.defaultModelDirectoryPath
         backendSettings = .default
         saveBackendSettings()
-        if generationSettings.modelDirectory == oldDefaultModelDirectory
-            || generationSettings.modelDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            generationSettings.modelDirectory = backendSettings.defaultModelDirectoryPath
-            saveCurrentProject()
-        }
+        saveCurrentProject()
+    }
+
+    public func resetGenerationParameters() {
+        let voicePath = generationSettings.voicePath
+        let outputPath = generationSettings.outputPath
+        generationSettings = GenerationSettings()
+        generationSettings.voicePath = voicePath
+        generationSettings.outputPath = outputPath
+        splitSettings.silenceMilliseconds = SplitSettings().silenceMilliseconds
+        saveCurrentProject()
     }
 
     public func backendSettingsChecks() -> [BackendSettingsCheck] {
@@ -820,9 +830,7 @@ public final class TaskStore {
     }
 
     private func defaultGenerationSettings() -> GenerationSettings {
-        var settings = GenerationSettings()
-        settings.modelDirectory = backendSettings.defaultModelDirectoryPath
-        return settings
+        GenerationSettings()
     }
 
     private func saveBackendSettings() {
