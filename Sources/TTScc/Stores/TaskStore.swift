@@ -30,6 +30,7 @@ public final class TaskStore {
     public var logs: [String]
     public var finalOutputPath: String?
     public var errorMessage: String?
+    public var backendSettings: BackendSettings
     public private(set) var currentSegmentIndex: Int?
     public private(set) var currentProjectID: UUID
     public private(set) var savedProjects: [SavedProject]
@@ -38,6 +39,7 @@ public final class TaskStore {
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
     @ObservationIgnored private let voicePresetStore: VoicePresetStore
+    @ObservationIgnored private let backendSettingsStore: BackendSettingsStore
     @ObservationIgnored private let projectStorageDirectory: URL
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
     @ObservationIgnored private var activeRegenerationAudioID: GeneratedAudio.ID?
@@ -49,12 +51,16 @@ public final class TaskStore {
         runner: any PythonJobRunning = PythonJobRunner(),
         projectLibraryStore: ProjectLibraryStore = ProjectLibraryStore(),
         voicePresetStore: VoicePresetStore = VoicePresetStore(),
+        backendSettingsStore: BackendSettingsStore = BackendSettingsStore(),
         projectStorageDirectory: URL? = nil
     ) {
+        let loadedBackendSettings = (try? backendSettingsStore.load()) ?? .default
         self.sourceText = ""
         self.segments = []
         self.splitSettings = SplitSettings()
-        self.generationSettings = GenerationSettings()
+        var initialGenerationSettings = GenerationSettings()
+        initialGenerationSettings.modelDirectory = loadedBackendSettings.defaultModelDirectoryPath
+        self.generationSettings = initialGenerationSettings
         self.selectedStep = .import
         self.phase = .idle
         self.completedSegments = 0
@@ -64,6 +70,7 @@ public final class TaskStore {
         self.logs = []
         self.finalOutputPath = nil
         self.errorMessage = nil
+        self.backendSettings = loadedBackendSettings
         self.currentSegmentIndex = nil
         self.currentProjectID = UUID()
         self.savedProjects = []
@@ -71,6 +78,7 @@ public final class TaskStore {
         self.runner = runner
         self.projectLibraryStore = projectLibraryStore
         self.voicePresetStore = voicePresetStore
+        self.backendSettingsStore = backendSettingsStore
         self.projectStorageDirectory = projectStorageDirectory ?? AppPaths.projectStorageDirectory
         refreshSavedProjects()
         refreshVoicePresets()
@@ -81,7 +89,7 @@ public final class TaskStore {
         sourceText = ""
         segments = []
         splitSettings = SplitSettings()
-        generationSettings = GenerationSettings()
+        generationSettings = defaultGenerationSettings()
         selectedStep = .import
         phase = .idle
         completedSegments = 0
@@ -117,6 +125,65 @@ public final class TaskStore {
             appendLog("Failed to load voice presets: \(error.localizedDescription)")
             voicePresets = []
         }
+    }
+
+    public func updateBackendIndexTTSRootPath(_ path: String) {
+        let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        let oldDefaultModelDirectory = backendSettings.defaultModelDirectoryPath
+        backendSettings.indexTTSRootPath = normalizedPath.isEmpty ? AppPaths.defaultIndexTTSRoot.path : normalizedPath
+        saveBackendSettings()
+
+        if generationSettings.modelDirectory == oldDefaultModelDirectory
+            || generationSettings.modelDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            generationSettings.modelDirectory = backendSettings.defaultModelDirectoryPath
+            saveCurrentProject()
+        }
+    }
+
+    public func resetBackendSettingsToDefault() {
+        let oldDefaultModelDirectory = backendSettings.defaultModelDirectoryPath
+        backendSettings = .default
+        saveBackendSettings()
+        if generationSettings.modelDirectory == oldDefaultModelDirectory
+            || generationSettings.modelDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            generationSettings.modelDirectory = backendSettings.defaultModelDirectoryPath
+            saveCurrentProject()
+        }
+    }
+
+    public func backendSettingsChecks() -> [BackendSettingsCheck] {
+        let fileManager = FileManager.default
+        let rootPath = backendSettings.indexTTSRootPath
+        let pythonPath = backendSettings.indexTTSPythonPath
+        let modelDirectoryPath = backendSettings.defaultModelDirectoryPath
+        let backendScriptPath = AppPaths.backendScript.path
+
+        return [
+            BackendSettingsCheck(
+                id: "root",
+                title: "IndexTTS 目录",
+                detail: rootPath,
+                isPassing: fileManager.fileExists(atPath: rootPath)
+            ),
+            BackendSettingsCheck(
+                id: "python",
+                title: "Python",
+                detail: pythonPath,
+                isPassing: fileManager.isExecutableFile(atPath: pythonPath)
+            ),
+            BackendSettingsCheck(
+                id: "model",
+                title: "默认模型目录",
+                detail: modelDirectoryPath,
+                isPassing: fileManager.fileExists(atPath: modelDirectoryPath)
+            ),
+            BackendSettingsCheck(
+                id: "backend-script",
+                title: "后端脚本",
+                detail: backendScriptPath,
+                isPassing: fileManager.fileExists(atPath: backendScriptPath)
+            )
+        ]
     }
 
     @discardableResult
@@ -271,6 +338,7 @@ public final class TaskStore {
                 segments: generationSegments,
                 splitSettings: splitSettings,
                 generationSettings: generationSettings,
+                backendSettings: backendSettings,
                 workDirectory: segmentGenerationDirectory(generationID: generationID)
             ) { [weak self] event in
                 self?.apply(event, generationID: generationID)
@@ -327,6 +395,30 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
+    public func updateGeneratedAudioText(_ audioID: GeneratedAudio.ID, text: String) {
+        guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
+        guard phase != .generatingSegments && phase != .concatenating else { return }
+
+        let segmentID = generatedAudios[audioIndex].segmentID
+        let oldText = generatedAudios[audioIndex].text
+        generatedAudios[audioIndex].text = text
+
+        if let segmentIndex = segments.firstIndex(where: { $0.id == segmentID }) {
+            segments[segmentIndex].text = text
+        }
+
+        if text != oldText {
+            generatedAudios[audioIndex].status = .pending
+            generatedAudios[audioIndex].errorMessage = nil
+            finalOutputPath = nil
+            if phase == .completed {
+                phase = .awaitingConcat
+            }
+        }
+
+        saveCurrentProject()
+    }
+
     public func deleteGeneratedAudio(_ audioID: GeneratedAudio.ID) throws {
         guard let index = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
         let audio = generatedAudios.remove(at: index)
@@ -367,6 +459,7 @@ public final class TaskStore {
                 audioPaths: selectedAudioPaths,
                 splitSettings: splitSettings,
                 outputURL: outputURL,
+                backendSettings: backendSettings,
                 workDirectory: projectAudioDirectory()
             ) { [weak self] event in
                 self?.apply(event, generationID: generationID)
@@ -384,6 +477,8 @@ public final class TaskStore {
         guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
         guard let segment = segments.first(where: { $0.id == generatedAudios[audioIndex].segmentID }) else { return }
         guard phase != .generatingSegments && phase != .concatenating else { return }
+        guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
         errorMessage = nil
         activeRegenerationAudioID = audioID
@@ -397,8 +492,13 @@ public final class TaskStore {
         currentSegmentIndex = 1
         currentSegmentPreview = segment.text
         phase = .generatingSegments
+        if let audioPath = generatedAudios[audioIndex].audioPath {
+            try? FileManager.default.removeItem(atPath: audioPath)
+        }
+        generatedAudios[audioIndex].audioPath = nil
         generatedAudios[audioIndex].status = .running
         generatedAudios[audioIndex].errorMessage = nil
+        finalOutputPath = nil
         saveCurrentProject()
 
         do {
@@ -406,6 +506,7 @@ public final class TaskStore {
                 segments: [segment],
                 splitSettings: splitSettings,
                 generationSettings: generationSettings,
+                backendSettings: backendSettings,
                 workDirectory: segmentGenerationDirectory(generationID: generationID)
             ) { [weak self] event in
                 self?.apply(event, generationID: generationID)
@@ -425,6 +526,7 @@ public final class TaskStore {
 
     public func exportGeneratedAudio(_ audioID: GeneratedAudio.ID, to destinationURL: URL) throws {
         guard let audio = generatedAudios.first(where: { $0.id == audioID }),
+              audio.status == .completed,
               let audioPath = audio.audioPath else { return }
         try copyAudioFile(from: URL(fileURLWithPath: audioPath), to: destinationURL)
     }
@@ -715,6 +817,20 @@ public final class TaskStore {
         totalSegments = generatedAudios.count
         currentSegmentPreview = ""
         currentSegmentIndex = nil
+    }
+
+    private func defaultGenerationSettings() -> GenerationSettings {
+        var settings = GenerationSettings()
+        settings.modelDirectory = backendSettings.defaultModelDirectoryPath
+        return settings
+    }
+
+    private func saveBackendSettings() {
+        do {
+            try backendSettingsStore.save(backendSettings)
+        } catch {
+            appendLog("Failed to save backend settings: \(error.localizedDescription)")
+        }
     }
 
     private func projectDirectory() -> URL {

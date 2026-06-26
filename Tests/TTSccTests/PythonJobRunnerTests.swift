@@ -17,9 +17,9 @@ final class PythonJobRunnerTests: XCTestCase {
 
         let runner = PythonJobRunner(
             commandConfiguration: .init(
-                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                executableURL: { _ in URL(fileURLWithPath: "/bin/sh") },
                 arguments: { _ in [scriptURL.path] },
-                currentDirectoryURL: directory
+                currentDirectoryURL: { _ in directory }
             )
         )
         let expectation = expectation(description: "plain output is delivered as log events")
@@ -60,9 +60,9 @@ final class PythonJobRunnerTests: XCTestCase {
 
         let runner = PythonJobRunner(
             commandConfiguration: .init(
-                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                executableURL: { _ in URL(fileURLWithPath: "/bin/sh") },
                 arguments: { _ in [scriptURL.path] },
-                currentDirectoryURL: directory
+                currentDirectoryURL: { _ in directory }
             )
         )
         let expectation = expectation(description: "non-zero exit emits job_failed")
@@ -102,9 +102,9 @@ final class PythonJobRunnerTests: XCTestCase {
 
         let runner = PythonJobRunner(
             commandConfiguration: .init(
-                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                executableURL: { _ in URL(fileURLWithPath: "/bin/sh") },
                 arguments: { _ in [scriptURL.path] },
-                currentDirectoryURL: directory
+                currentDirectoryURL: { _ in directory }
             )
         )
         let expectation = expectation(description: "backend job_failed is delivered")
@@ -143,9 +143,9 @@ final class PythonJobRunnerTests: XCTestCase {
 
         let runner = PythonJobRunner(
             commandConfiguration: .init(
-                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                executableURL: { _ in URL(fileURLWithPath: "/bin/sh") },
                 arguments: { _ in [scriptURL.path] },
-                currentDirectoryURL: directory
+                currentDirectoryURL: { _ in directory }
             )
         )
         let expectation = expectation(description: "malformed JSON is reported")
@@ -187,9 +187,9 @@ final class PythonJobRunnerTests: XCTestCase {
 
         let runner = PythonJobRunner(
             commandConfiguration: .init(
-                executableURL: URL(fileURLWithPath: "/bin/sh"),
+                executableURL: { _ in URL(fileURLWithPath: "/bin/sh") },
                 arguments: { _ in [scriptURL.path] },
-                currentDirectoryURL: directory
+                currentDirectoryURL: { _ in directory }
             )
         )
 
@@ -220,6 +220,7 @@ final class PythonJobRunnerTests: XCTestCase {
 
     func testPayloadMapsSettingsToBackendKeys() {
         let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
+        let backendSettings = BackendSettings(indexTTSRootPath: "/tmp/index-tts")
         let splitSettings = SplitSettings(minCharacters: 1, maxCharacters: 100, silenceMilliseconds: 375)
         var generationSettings = GenerationSettings()
         generationSettings.voicePath = "/tmp/voice.wav"
@@ -238,12 +239,13 @@ final class PythonJobRunnerTests: XCTestCase {
             segments: [Segment(text: "第一段。")],
             splitSettings: splitSettings,
             generationSettings: generationSettings,
+            backendSettings: backendSettings,
             workDirectory: workDirectory
         )
 
         XCTAssertEqual(payload["operation"] as? String, "generate_segments")
-        XCTAssertEqual(payload["python"] as? String, AppPaths.indexTTSPython.path)
-        XCTAssertEqual(payload["index_root"] as? String, AppPaths.indexTTSRoot.path)
+        XCTAssertEqual(payload["python"] as? String, "/tmp/index-tts/.venv/bin/python")
+        XCTAssertEqual(payload["index_root"] as? String, "/tmp/index-tts")
         XCTAssertEqual(payload["segments"] as? [String], ["第一段。"])
         XCTAssertEqual(payload["voice"] as? String, "/tmp/voice.wav")
         XCTAssertEqual(payload["output"] as? String, "/tmp/output.wav")
@@ -264,6 +266,7 @@ final class PythonJobRunnerTests: XCTestCase {
 
     func testConcatPayloadUsesSelectedAudioSegmentsAndManagedOutput() {
         let workDirectory = URL(fileURLWithPath: "/tmp/ttscc-project", isDirectory: true)
+        let backendSettings = BackendSettings(indexTTSRootPath: "/tmp/index-tts")
         let splitSettings = SplitSettings(silenceMilliseconds: 325)
         let outputURL = workDirectory.appendingPathComponent("combined.wav")
 
@@ -271,10 +274,13 @@ final class PythonJobRunnerTests: XCTestCase {
             audioPaths: ["/tmp/segment-1.wav", "/tmp/segment-3.wav"],
             outputURL: outputURL,
             splitSettings: splitSettings,
+            backendSettings: backendSettings,
             workDirectory: workDirectory
         )
 
         XCTAssertEqual(payload["operation"] as? String, "concat_audio")
+        XCTAssertEqual(payload["python"] as? String, "/tmp/index-tts/.venv/bin/python")
+        XCTAssertEqual(payload["index_root"] as? String, "/tmp/index-tts")
         XCTAssertEqual(payload["audio_segments"] as? [String], ["/tmp/segment-1.wav", "/tmp/segment-3.wav"])
         XCTAssertEqual(payload["output"] as? String, outputURL.path)
         XCTAssertEqual(payload["work_dir"] as? String, workDirectory.path)
@@ -297,6 +303,7 @@ final class PythonJobRunnerTests: XCTestCase {
             segments: [Segment(text: "第一段。")],
             splitSettings: splitSettings,
             generationSettings: generationSettings,
+            backendSettings: BackendSettings(indexTTSRootPath: "/tmp/index-tts"),
             workDirectory: workDirectory
         )
 

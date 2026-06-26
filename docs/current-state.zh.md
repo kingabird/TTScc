@@ -1,6 +1,6 @@
 # TTScc 当前状态
 
-更新日期：2026-06-25
+更新日期：2026-06-26
 
 ## 工作区
 
@@ -16,8 +16,10 @@
 - 按最小/最大字符数拆分文本。
 - 编辑分段，支持新增、删除、空段提示和字符数显示。
 - 自动保存有内容的项目，并维护已有项目列表。
-- 生成页选择输出 WAV、模型目录、设备、静音间隔和高级生成参数。
-- 生成页先生成分段音频，完成后进入音频审核列表；每条可试听、重新生成、删除、导出，并可勾选参与合成。
+- 生成页选择输出 WAV、设备、静音间隔和高级生成参数；模型目录作为高级覆盖项保留。
+- 侧边栏“后端设置”只配置 IndexTTS 目录；Python 路径和默认模型目录由该目录自动推导，生成页高级参数保留模型目录覆盖项。
+- 生成页先生成分段音频，完成后进入音频审核列表；列表不显示文件路径，每条可编辑文本、试听、重新生成、删除、导出，并可勾选参与合成。
+- 已生成条目编辑文本后会标记为待重新生成，并清掉最终合成结果；重新生成单条或全部前会二次确认。
 - 单条试听会停止上一条正在播放的音频，避免多次点击导致重叠播放。
 - 合成由用户手动触发，默认使用当前勾选且已生成的音频；支持导出单条、所选、全部和最终合成音频。
 - 音色库支持新建、选择、编辑、删除；音频文件复制到应用托管目录。
@@ -30,6 +32,7 @@
 - `TaskStore` 是根状态和动作入口，连接 UI、持久化、拆分和生成。
 - `ProjectLibraryStore` 保存项目快照，供“已有项目”列表恢复；当前不再维护独立 `recent-task.json`。
 - `VoicePresetStore` 保存音色元数据，并管理 `Application Support/TTScc/voices` 下的音频文件。
+- `BackendSettingsStore` 保存本机 IndexTTS 目录配置；当前只支持本地进程模式，不支持 HTTP 后端。
 - `PythonJobRunner` 创建任务工作目录、写 `payload.json`/`concat-payload.json`、启动后端脚本并解析事件。
 - `backend/ttscc_backend.py` 支持 `generate_segments` 与 `concat_audio` 两种 operation；旧 `full_job` 仍保留兼容。
 
@@ -40,6 +43,7 @@
 - 生成流程：`Sources/TTScc/Views/GenerateView.swift`、`Sources/TTScc/Views/GenerationProgressView.swift`、`Sources/TTScc/Services/PythonJobRunner.swift`
 - 生成音频状态：`Sources/TTScc/Models/GeneratedAudio.swift`、`Sources/TTScc/Stores/TaskStore.swift`
 - 音频试听：`Sources/TTScc/Support/AudioPlaybackController.swift`
+- 后端设置：`Sources/TTScc/Models/BackendSettings.swift`、`Sources/TTScc/Services/BackendSettingsStore.swift`、`Sources/TTScc/Views/ContentView.swift`
 - 音色库：`Sources/TTScc/Models/VoicePreset.swift`、`Sources/TTScc/Services/VoicePresetStore.swift`、`Sources/TTScc/Views/VoiceLibrarySheet.swift`
 - 项目恢复：`Sources/TTScc/Services/ProjectLibraryStore.swift`、`Sources/TTScc/Stores/TaskStore.swift`
 - 本机路径：`Sources/TTScc/Support/Paths.swift`
@@ -50,6 +54,7 @@
 - Swift 状态和持久化：`Tests/TTSccTests/TaskStoreTests.swift`
 - 音色库：`Tests/TTSccTests/VoicePresetStoreTests.swift`
 - 项目库：`Tests/TTSccTests/ProjectLibraryStoreTests.swift`
+- 后端设置：`Tests/TTSccTests/BackendSettingsStoreTests.swift`
 - 导入：`Tests/TTSccTests/TextFileImporterTests.swift`
 - 文本统计：`Tests/TTSccTests/TextStatisticsTests.swift`
 - 拆分：`Tests/TTSccTests/TextSplitterTests.swift`

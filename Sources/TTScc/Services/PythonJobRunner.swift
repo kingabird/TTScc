@@ -5,6 +5,7 @@ public enum PythonJobPayload {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        backendSettings: BackendSettings = .default,
         workDirectory: URL
     ) -> [String: Any] {
         var generation: [String: Any] = [:]
@@ -18,8 +19,8 @@ public enum PythonJobPayload {
 
         var payload: [String: Any] = [
             "operation": "generate_segments",
-            "python": AppPaths.indexTTSPython.path,
-            "index_root": AppPaths.indexTTSRoot.path,
+            "python": backendSettings.indexTTSPythonPath,
+            "index_root": backendSettings.indexTTSRootPath,
             "segments": segments.map(\.text),
             "voice": generationSettings.voicePath,
             "output": generationSettings.outputPath,
@@ -42,12 +43,13 @@ public enum PythonJobPayload {
         audioPaths: [String],
         outputURL: URL,
         splitSettings: SplitSettings,
+        backendSettings: BackendSettings = .default,
         workDirectory: URL
     ) -> [String: Any] {
         [
             "operation": "concat_audio",
-            "python": AppPaths.indexTTSPython.path,
-            "index_root": AppPaths.indexTTSRoot.path,
+            "python": backendSettings.indexTTSPythonPath,
+            "index_root": backendSettings.indexTTSRootPath,
             "audio_segments": audioPaths,
             "output": outputURL.path,
             "work_dir": workDirectory.path,
@@ -82,6 +84,7 @@ public protocol PythonJobRunning: AnyObject {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        backendSettings: BackendSettings,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL
@@ -91,6 +94,7 @@ public protocol PythonJobRunning: AnyObject {
         audioPaths: [String],
         splitSettings: SplitSettings,
         outputURL: URL,
+        backendSettings: BackendSettings,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL
@@ -100,12 +104,12 @@ public protocol PythonJobRunning: AnyObject {
 
 public final class PythonJobRunner: PythonJobRunning {
     struct CommandConfiguration {
-        var executableURL: URL
+        var executableURL: (BackendSettings) -> URL
         var arguments: (URL) -> [String]
-        var currentDirectoryURL: URL
+        var currentDirectoryURL: (BackendSettings) -> URL
 
         init(
-            executableURL: URL = AppPaths.indexTTSPython,
+            executableURL: @escaping (BackendSettings) -> URL = { $0.indexTTSPythonURL },
             arguments: @escaping (URL) -> [String] = { payloadURL in
                 [
                     AppPaths.backendScript.path,
@@ -113,7 +117,7 @@ public final class PythonJobRunner: PythonJobRunning {
                     payloadURL.path
                 ]
             },
-            currentDirectoryURL: URL = AppPaths.indexTTSRoot
+            currentDirectoryURL: @escaping (BackendSettings) -> URL = { $0.indexTTSRootURL }
         ) {
             self.executableURL = executableURL
             self.arguments = arguments
@@ -142,6 +146,7 @@ public final class PythonJobRunner: PythonJobRunning {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        backendSettings: BackendSettings = .default,
         workDirectory suppliedWorkDirectory: URL? = nil,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
@@ -161,13 +166,14 @@ public final class PythonJobRunner: PythonJobRunning {
             segments: segments,
             splitSettings: splitSettings,
             generationSettings: generationSettings,
+            backendSettings: backendSettings,
             workDirectory: workDirectory
         )
         let payloadURL = workDirectory.appendingPathComponent("payload.json")
         let payloadData = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
         try payloadData.write(to: payloadURL, options: .atomic)
 
-        return try startProcess(payloadURL: payloadURL, jobID: UUID(), onEvent: onEvent)
+        return try startProcess(payloadURL: payloadURL, backendSettings: backendSettings, jobID: UUID(), onEvent: onEvent)
     }
 
     @discardableResult
@@ -175,6 +181,7 @@ public final class PythonJobRunner: PythonJobRunning {
         audioPaths: [String],
         splitSettings: SplitSettings,
         outputURL: URL,
+        backendSettings: BackendSettings = .default,
         workDirectory suppliedWorkDirectory: URL? = nil,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
@@ -192,25 +199,27 @@ public final class PythonJobRunner: PythonJobRunning {
             audioPaths: audioPaths,
             outputURL: outputURL,
             splitSettings: splitSettings,
+            backendSettings: backendSettings,
             workDirectory: workDirectory
         )
         let payloadURL = workDirectory.appendingPathComponent("concat-payload.json")
         let payloadData = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
         try payloadData.write(to: payloadURL, options: .atomic)
 
-        return try startProcess(payloadURL: payloadURL, jobID: UUID(), onEvent: onEvent)
+        return try startProcess(payloadURL: payloadURL, backendSettings: backendSettings, jobID: UUID(), onEvent: onEvent)
     }
 
     private func startProcess(
         payloadURL: URL,
+        backendSettings: BackendSettings,
         jobID: UUID,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
         let pipe = Pipe()
         let process = Process()
-        process.executableURL = commandConfiguration.executableURL
+        process.executableURL = commandConfiguration.executableURL(backendSettings)
         process.arguments = commandConfiguration.arguments(payloadURL)
-        process.currentDirectoryURL = commandConfiguration.currentDirectoryURL
+        process.currentDirectoryURL = commandConfiguration.currentDirectoryURL(backendSettings)
         process.standardOutput = pipe
         process.standardError = pipe
 

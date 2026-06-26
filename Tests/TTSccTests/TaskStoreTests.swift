@@ -52,6 +52,21 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertTrue(try projectLibraryStore.loadProjects().isEmpty)
     }
 
+    func testNewProjectUsesConfiguredBackendDefaultModelDirectory() throws {
+        let backendSettingsStore = BackendSettingsStore(fileURL: temporaryBackendSettingsURL())
+        try backendSettingsStore.save(BackendSettings(indexTTSRootPath: "/tmp/index-tts-custom"))
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            backendSettingsStore: backendSettingsStore
+        )
+
+        store.generationSettings.modelDirectory = "/tmp/project-override"
+        store.startNewProject()
+
+        XCTAssertEqual(store.backendSettings.indexTTSRootPath, "/tmp/index-tts-custom")
+        XCTAssertEqual(store.generationSettings.modelDirectory, "/tmp/index-tts-custom/checkpoints")
+    }
+
     func testStartingNewProjectCancelsRunningGeneration() {
         let runner = FakePythonJobRunner()
         let store = makeStore(runner: runner)
@@ -535,6 +550,30 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .concatenating)
     }
 
+    func testEditingGeneratedAudioTextUpdatesSegmentAndRegeneratesWithEditedText() {
+        let segmentID = UUID()
+        let runner = FakePythonJobRunner()
+        let store = makeStore(runner: runner)
+        store.segments = [Segment(id: segmentID, text: "旧文本。")]
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: segmentID, ordinal: 1, text: "旧文本。", audioPath: "/tmp/old.wav", isSelected: true, status: .completed)
+        ]
+        store.finalOutputPath = "/tmp/final.wav"
+        store.phase = .completed
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+
+        store.updateGeneratedAudioText(store.generatedAudios[0].id, text: "新文本。")
+
+        XCTAssertEqual(store.segments.map(\.text), ["新文本。"])
+        XCTAssertEqual(store.generatedAudios.map(\.text), ["新文本。"])
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.pending])
+        XCTAssertNil(store.finalOutputPath)
+
+        store.regenerateGeneratedAudio(store.generatedAudios[0].id)
+
+        XCTAssertEqual(runner.startedSegments.map(\.text), ["新文本。"])
+    }
+
     func testDeletingGeneratedAudioRemovesMatchingSegmentAndAudioFile() throws {
         let segmentID = UUID()
         let keptID = UUID()
@@ -613,12 +652,14 @@ final class TaskStoreTests: XCTestCase {
         runner: any PythonJobRunning = FakePythonJobRunner(),
         projectLibraryStore: ProjectLibraryStore? = nil,
         voicePresetStore: VoicePresetStore? = nil,
+        backendSettingsStore: BackendSettingsStore? = nil,
         projectStorageDirectory: URL? = nil
     ) -> TaskStore {
         TaskStore(
             runner: runner,
             projectLibraryStore: projectLibraryStore ?? ProjectLibraryStore(fileURL: temporaryProjectLibraryURL()),
             voicePresetStore: voicePresetStore ?? VoicePresetStore(fileURL: temporaryVoicePresetURL()),
+            backendSettingsStore: backendSettingsStore ?? BackendSettingsStore(fileURL: temporaryBackendSettingsURL()),
             projectStorageDirectory: projectStorageDirectory ?? temporaryDirectory()
         )
     }
@@ -633,6 +674,12 @@ final class TaskStoreTests: XCTestCase {
         FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
             .appendingPathComponent("voice-presets.json")
+    }
+
+    private func temporaryBackendSettingsURL() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("backend-settings.json")
     }
 
     private func temporaryAudioFile(named fileName: String) throws -> URL {
@@ -665,6 +712,7 @@ private final class FakePythonJobRunner: PythonJobRunning {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        backendSettings: BackendSettings,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
@@ -678,6 +726,7 @@ private final class FakePythonJobRunner: PythonJobRunning {
         audioPaths: [String],
         splitSettings: SplitSettings,
         outputURL: URL,
+        backendSettings: BackendSettings,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
@@ -697,6 +746,7 @@ private final class ThrowingPythonJobRunner: PythonJobRunning {
         segments: [Segment],
         splitSettings: SplitSettings,
         generationSettings: GenerationSettings,
+        backendSettings: BackendSettings,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {
@@ -707,6 +757,7 @@ private final class ThrowingPythonJobRunner: PythonJobRunning {
         audioPaths: [String],
         splitSettings: SplitSettings,
         outputURL: URL,
+        backendSettings: BackendSettings,
         workDirectory suppliedWorkDirectory: URL?,
         onEvent: @escaping @MainActor (JobEvent) -> Void
     ) throws -> URL {

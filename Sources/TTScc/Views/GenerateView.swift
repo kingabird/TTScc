@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 extension NSSound: PlayableAudio {
     func playAudio() {
@@ -64,15 +63,6 @@ struct GenerateView: View {
 
                 VStack(alignment: .leading, spacing: 14) {
                     sectionHeader("生成设置", detail: "常用参数放在这里，高级参数保持折叠。")
-
-                    pathField(
-                        title: "模型目录",
-                        text: $store.generationSettings.modelDirectory,
-                        buttonTitle: "选择",
-                        systemImage: "folder"
-                    ) {
-                        chooseModelDirectory()
-                    }
 
                     generationParameterRow
 
@@ -333,12 +323,6 @@ struct GenerateView: View {
         store.saveCurrentProject()
     }
 
-    private func chooseModelDirectory() {
-        guard let url = FilePanel.openDirectory() else { return }
-        store.generationSettings.modelDirectory = url.path
-        store.saveCurrentProject()
-    }
-
     private func deleteGeneratedAudio(_ audio: GeneratedAudio) {
         do {
             try store.deleteGeneratedAudio(audio.id)
@@ -365,9 +349,15 @@ private struct GeneratedAudioReviewView: View {
     @Binding var pendingDeleteAudio: GeneratedAudio?
     @Binding var actionError: String?
     @State private var playbackController = AudioPlaybackController()
+    @State private var pendingRegenerateAudio: GeneratedAudio?
+    @State private var isConfirmingRegenerateAll = false
 
     private var selectedCount: Int {
         store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
+    }
+
+    private var hasCompletedAudio: Bool {
+        store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
     }
 
     private var canStart: Bool {
@@ -381,7 +371,7 @@ private struct GeneratedAudioReviewView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("已生成音频")
                         .font(.headline)
-                    Text("勾选表示参与本次合成或批量导出；删除会同时删除项目文本。")
+                    Text("可直接编辑文本；勾选表示参与本次合成或批量导出；删除会同时删除项目文本。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -401,12 +391,12 @@ private struct GeneratedAudioReviewView: View {
                     } label: {
                         Label("导出全部", systemImage: "tray.and.arrow.up")
                     }
-                    .disabled(store.generatedAudios.allSatisfy { $0.audioPath == nil })
+                    .disabled(!hasCompletedAudio)
 
                     Divider()
 
                     Button {
-                        store.startGeneration()
+                        isConfirmingRegenerateAll = true
                     } label: {
                         Label("重新生成全部", systemImage: "arrow.clockwise")
                     }
@@ -421,6 +411,14 @@ private struct GeneratedAudioReviewView: View {
                     GeneratedAudioRow(
                         audio: audio,
                         isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
+                        text: Binding(
+                            get: {
+                                store.generatedAudios.first(where: { $0.id == audio.id })?.text ?? audio.text
+                            },
+                            set: { newText in
+                                store.updateGeneratedAudioText(audio.id, text: newText)
+                            }
+                        ),
                         setSelected: { isSelected in
                             store.setGeneratedAudioSelection(audio.id, isSelected: isSelected)
                         },
@@ -428,7 +426,7 @@ private struct GeneratedAudioReviewView: View {
                             play(audio)
                         },
                         regenerate: {
-                            store.regenerateGeneratedAudio(audio.id)
+                            pendingRegenerateAudio = audio
                         },
                         export: {
                             exportSingle(audio)
@@ -449,10 +447,46 @@ private struct GeneratedAudioReviewView: View {
         .onDisappear {
             playbackController.stop()
         }
+        .confirmationDialog(
+            "重新生成这条音频？",
+            isPresented: Binding(
+                get: { pendingRegenerateAudio != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingRegenerateAudio = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("重新生成", role: .destructive) {
+                if let audio = pendingRegenerateAudio {
+                    store.regenerateGeneratedAudio(audio.id)
+                }
+                pendingRegenerateAudio = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingRegenerateAudio = nil
+            }
+        } message: {
+            Text("会使用当前文本重新生成，并替换该条已有音频。最终合成音频需要重新合成。")
+        }
+        .confirmationDialog(
+            "重新生成全部音频？",
+            isPresented: $isConfirmingRegenerateAll,
+            titleVisibility: .visible
+        ) {
+            Button("重新生成全部", role: .destructive) {
+                store.startGeneration()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会按当前项目文本重新生成全部分段音频，并替换当前列表。最终合成音频需要重新合成。")
+        }
     }
 
     private func play(_ audio: GeneratedAudio) {
-        guard let audioPath = audio.audioPath else { return }
+        guard audio.status == .completed, let audioPath = audio.audioPath else { return }
         guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
         playbackController.play(sound)
     }
@@ -485,11 +519,20 @@ private struct GeneratedAudioReviewView: View {
 private struct GeneratedAudioRow: View {
     let audio: GeneratedAudio
     let isRunning: Bool
+    @Binding var text: String
     var setSelected: (Bool) -> Void
     var play: () -> Void
     var regenerate: () -> Void
     var export: () -> Void
     var delete: () -> Void
+
+    private var canUseAudio: Bool {
+        audio.status == .completed && audio.audioPath != nil
+    }
+
+    private var canRegenerate: Bool {
+        !isRunning && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -498,7 +541,7 @@ private struct GeneratedAudioRow: View {
                 set: setSelected
             ))
             .labelsHidden()
-            .disabled(audio.status != .completed || audio.audioPath == nil)
+            .disabled(!canUseAudio)
 
             Text(String(format: "%02d", audio.ordinal))
                 .font(.caption.monospacedDigit().weight(.semibold))
@@ -518,18 +561,11 @@ private struct GeneratedAudioRow: View {
                     }
                 }
 
-                Text(audio.text)
+                TextField("分段文本", text: $text, axis: .vertical)
                     .font(.callout)
-                    .lineLimit(2)
-
-                if let audioPath = audio.audioPath {
-                    Text(audioPath)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                }
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(2...4)
+                    .disabled(isRunning)
 
                 if let errorMessage = audio.errorMessage {
                     Text(errorMessage)
@@ -545,21 +581,21 @@ private struct GeneratedAudioRow: View {
                 Image(systemName: "play.fill")
                     .frame(width: 24, height: 24)
             }
-            .disabled(audio.audioPath == nil)
+            .disabled(!canUseAudio)
             .help("试听")
 
             Button(action: regenerate) {
                 Image(systemName: "arrow.clockwise")
                     .frame(width: 24, height: 24)
             }
-            .disabled(isRunning)
+            .disabled(!canRegenerate)
             .help("重新生成")
 
             Menu {
                 Button(action: export) {
                     Label("导出单条", systemImage: "square.and.arrow.up")
                 }
-                .disabled(audio.audioPath == nil)
+                .disabled(!canUseAudio)
 
                 Button(role: .destructive, action: delete) {
                     Label("删除文本和音频", systemImage: "trash")
@@ -583,7 +619,7 @@ private struct GeneratedAudioRow: View {
     private var statusText: String {
         switch audio.status {
         case .pending:
-            "等待"
+            audio.audioPath == nil ? "等待" : "待重新生成"
         case .running:
             "生成中"
         case .completed:
@@ -596,7 +632,7 @@ private struct GeneratedAudioRow: View {
     private var statusImage: String {
         switch audio.status {
         case .pending:
-            "circle"
+            audio.audioPath == nil ? "circle" : "pencil.and.scribble"
         case .running:
             "waveform"
         case .completed:
@@ -625,6 +661,19 @@ private struct AdvancedGenerationSettingsView: View {
 
     var body: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
+            GridRow {
+                Text("模型目录覆盖")
+                HStack(spacing: 8) {
+                    TextField("模型目录", text: $settings.modelDirectory)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(minWidth: 300)
+                    Button {
+                        chooseModelDirectory()
+                    } label: {
+                        Label("选择", systemImage: "folder")
+                    }
+                }
+            }
             optionalDoubleRow("Temperature", value: $settings.temperature)
             optionalDoubleRow("Top-p", value: $settings.topP)
             optionalIntRow("Top-k", value: $settings.topK)
@@ -668,30 +717,9 @@ private struct AdvancedGenerationSettingsView: View {
             .frame(minWidth: 300)
         }
     }
-}
 
-private enum FilePanel {
-    static func openFile(allowedContentTypes: [UTType]) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = allowedContentTypes
-        return panel.runModal() == .OK ? panel.url : nil
-    }
-
-    static func openDirectory() -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        return panel.runModal() == .OK ? panel.url : nil
-    }
-
-    static func saveWAV(defaultName: String) -> URL? {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = defaultName
-        panel.allowedContentTypes = [.wav]
-        return panel.runModal() == .OK ? panel.url : nil
+    private func chooseModelDirectory() {
+        guard let url = FilePanel.openDirectory() else { return }
+        settings.modelDirectory = url.path
     }
 }

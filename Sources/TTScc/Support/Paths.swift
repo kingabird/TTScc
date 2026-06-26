@@ -1,9 +1,13 @@
 import Foundation
 
 enum AppPaths {
-    static let indexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts", isDirectory: true)
-    static let indexTTSPython = URL(fileURLWithPath: "/path/to/index-tts/.venv/bin/python")
-    static let defaultModelDirectory = URL(fileURLWithPath: "/path/to/index-tts/checkpoints", isDirectory: true)
+    static let defaultIndexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts", isDirectory: true)
+    static let indexTTSRoot = defaultIndexTTSRoot
+    static let indexTTSPython = defaultIndexTTSRoot
+        .appendingPathComponent(".venv", isDirectory: true)
+        .appendingPathComponent("bin", isDirectory: true)
+        .appendingPathComponent("python")
+    static let defaultModelDirectory = defaultIndexTTSRoot.appendingPathComponent("checkpoints", isDirectory: true)
     static var backendScript: URL {
         if let override = ProcessInfo.processInfo.environment["TTSCC_BACKEND_SCRIPT"], !override.isEmpty {
             return URL(fileURLWithPath: override)
@@ -35,6 +39,10 @@ enum AppPaths {
 
     static var voicePresetsFile: URL {
         applicationSupportDirectory.appendingPathComponent("voice-presets.json")
+    }
+
+    static var backendSettingsFile: URL {
+        applicationSupportDirectory.appendingPathComponent("backend-settings.json")
     }
 
     static var voiceStorageDirectory: URL {
