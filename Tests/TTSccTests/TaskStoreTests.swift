@@ -246,6 +246,26 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(try projectLibraryStore.loadProjects().first?.snapshot.generationSettings.voicePath, "")
     }
 
+    func testClearingSelectedVoicePresetKeepsVoicePresetInLibrary() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let voicePresetStore = VoicePresetStore(fileURL: temporaryVoicePresetURL())
+        let preset = try voicePresetStore.create(name: "旁白", sourceAudioURL: temporaryAudioFile(named: "voice.wav"))
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            projectLibraryStore: projectLibraryStore,
+            voicePresetStore: voicePresetStore
+        )
+        store.sourceText = "正文"
+        store.applyVoicePreset(preset.id)
+
+        store.clearSelectedVoicePreset()
+
+        XCTAssertEqual(store.generationSettings.voicePath, "")
+        XCTAssertEqual(store.voicePresets.map(\.id), [preset.id])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: preset.audioPath))
+        XCTAssertEqual(try projectLibraryStore.loadProjects().first?.snapshot.generationSettings.voicePath, "")
+    }
+
     func testDeleteProjectRemovesItFromSavedProjects() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let deletedID = UUID()

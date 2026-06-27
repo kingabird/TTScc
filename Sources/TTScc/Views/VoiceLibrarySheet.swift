@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,6 +8,7 @@ struct VoiceLibrarySheet: View {
     @State private var editorContext: VoicePresetEditorContext?
     @State private var deletingPreset: VoicePreset?
     @State private var errorMessage: String?
+    @State private var playbackController = AudioPlaybackController()
 
     init(store: TaskStore, startsWithEditor: Bool = false) {
         self.store = store
@@ -57,6 +59,9 @@ struct VoiceLibrarySheet: View {
                             edit: {
                                 editorContext = .edit(preset)
                             },
+                            play: {
+                                play(preset)
+                            },
                             delete: {
                                 deletingPreset = preset
                             }
@@ -70,6 +75,9 @@ struct VoiceLibrarySheet: View {
         .frame(minWidth: 620, minHeight: 460)
         .onAppear {
             store.refreshVoicePresets()
+        }
+        .onDisappear {
+            playbackController.stop()
         }
         .sheet(item: $editorContext) { context in
             VoicePresetEditorSheet(store: store, context: context) { preset, shouldSelect in
@@ -105,6 +113,11 @@ struct VoiceLibrarySheet: View {
         }
         deletingPreset = nil
     }
+
+    private func play(_ preset: VoicePreset) {
+        guard let sound = NSSound(contentsOfFile: preset.audioPath, byReference: true) else { return }
+        playbackController.play(sound)
+    }
 }
 
 private struct NewVoicePresetCard: View {
@@ -139,6 +152,7 @@ private struct VoicePresetCard: View {
     let isSelected: Bool
     let select: () -> Void
     let edit: () -> Void
+    let play: () -> Void
     let delete: () -> Void
     @State private var isHovered = false
 
@@ -151,6 +165,15 @@ private struct VoicePresetCard: View {
                         .foregroundStyle(isSelected ? Color.green : Color.accentColor)
 
                     Spacer()
+
+                    Button(action: play) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("试听音色")
+                    .opacity(isHovered ? 1 : 0)
 
                     Menu {
                         Button("编辑", action: edit)

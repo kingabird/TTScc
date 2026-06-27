@@ -223,6 +223,11 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
+    public func clearSelectedVoicePreset() {
+        generationSettings.voicePath = ""
+        saveCurrentProject()
+    }
+
     public func deleteVoicePreset(_ presetID: UUID) throws {
         let deletedPreset = voicePresets.first { $0.id == presetID }
         try voicePresetStore.deletePreset(presetID)

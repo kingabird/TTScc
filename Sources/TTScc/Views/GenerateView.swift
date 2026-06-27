@@ -34,6 +34,9 @@ struct GenerateView: View {
     @State private var voiceLibraryStartsWithEditor = false
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
+    @State private var isConfirmingRegenerateAll = false
+    @State private var voicePlaybackController = AudioPlaybackController()
+    @State private var isVoiceCardHovered = false
 
     private var canStart: Bool {
         !isRunning
@@ -55,9 +58,19 @@ struct GenerateView: View {
         !store.generatedAudios.isEmpty
     }
 
+    private var selectedGeneratedAudioCount: Int {
+        store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
+    }
+
+    private var hasCompletedAudio: Bool {
+        store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                pageActions
+
                 generationSettingsModule
 
                 GenerationProgressView(store: store, showsDiagnosticLogs: false)
@@ -91,8 +104,23 @@ struct GenerateView: View {
         .onAppear {
             store.refreshVoicePresets()
         }
+        .onDisappear {
+            voicePlaybackController.stop()
+        }
         .sheet(isPresented: $showVoiceLibrary) {
             VoiceLibrarySheet(store: store, startsWithEditor: voiceLibraryStartsWithEditor)
+        }
+        .confirmationDialog(
+            "重新生成全部音频？",
+            isPresented: $isConfirmingRegenerateAll,
+            titleVisibility: .visible
+        ) {
+            Button("重新生成全部", role: .destructive) {
+                store.startGeneration()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会覆盖当前已生成的分段音频。最终合成音频需要重新合成。")
         }
         .confirmationDialog(
             "删除分段音频？",
@@ -124,6 +152,40 @@ struct GenerateView: View {
         store.segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
     }
 
+    private var pageActions: some View {
+        HStack(spacing: 8) {
+            Spacer()
+
+            ActionPopoverButton(
+                title: "导出",
+                systemImage: "square.and.arrow.up",
+                items: [
+                    ActionPopoverItem(
+                        id: "export-final-audio",
+                        title: "导出合成",
+                        systemImage: "waveform.path.badge.plus",
+                        isDisabled: store.finalOutputPath == nil,
+                        action: exportFinalAudio
+                    ),
+                    ActionPopoverItem(
+                        id: "export-selected-audios",
+                        title: "导出所选",
+                        systemImage: "checklist.checked",
+                        isDisabled: selectedGeneratedAudioCount == 0,
+                        action: { exportSelected(includeAll: false) }
+                    ),
+                    ActionPopoverItem(
+                        id: "export-all-audios",
+                        title: "导出全部",
+                        systemImage: "tray.and.arrow.up",
+                        isDisabled: !hasCompletedAudio,
+                        action: { exportSelected(includeAll: true) }
+                    )
+                ]
+            )
+        }
+    }
+
     private var footerActions: some View {
         HStack(spacing: 10) {
             Spacer()
@@ -142,36 +204,35 @@ struct GenerateView: View {
                     Label("上一步", systemImage: "chevron.left")
                 }
 
-                switch store.phase {
-                case .awaitingConcat:
+                if hasGeneratedAudios {
                     Button {
                         store.startConcatenation()
                     } label: {
-                        Label("合成所选", systemImage: "waveform.path")
+                        Label(store.phase == .completed ? "重新合成所选" : "合成所选", systemImage: "waveform.path")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .disabled(!canConcatenate)
-                case .completed:
+
                     Button {
-                        exportFinalAudio()
+                        isConfirmingRegenerateAll = true
                     } label: {
-                        Label("导出合成音频", systemImage: "square.and.arrow.up")
+                        Label("重新生成", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(store.finalOutputPath == nil)
-                default:
-                    if !hasGeneratedAudios {
-                        Button {
-                            store.startGeneration()
-                        } label: {
-                            Label("开始生成", systemImage: "waveform")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!canStart)
+                    .disabled(!canStart)
+                } else {
+                    Button {
+                        store.startGeneration()
+                    } label: {
+                        Label("开始生成", systemImage: "waveform")
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canStart)
                 }
             }
         }
+        .controlSize(.large)
+        .font(.callout.weight(.semibold))
     }
 
     private func pathField(
@@ -215,10 +276,11 @@ struct GenerateView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 240)
+                .fixedSize(horizontal: true, vertical: false)
 
                 Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             switch selectedParameterTab {
             case .common:
@@ -277,49 +339,79 @@ struct GenerateView: View {
             Spacer(minLength: 12)
 
             voicePresetPanel
-                .frame(width: 320)
+                .frame(width: 280)
         }
     }
 
     private var voicePresetPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: currentVoicePreset == nil ? "waveform.circle" : "checkmark.circle.fill")
+            HStack(alignment: .top) {
+                Image(systemName: currentVoiceAudioPath == nil ? "waveform.circle" : "checkmark.circle.fill")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(currentVoicePreset == nil ? Color.secondary : Color.green)
-
-                Text("当前音色")
-                    .font(.headline)
+                    .foregroundStyle(currentVoiceAudioPath == nil ? Color.secondary : Color.green)
 
                 Spacer()
-            }
 
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(currentVoiceTitle)
-                        .font(.callout.weight(.semibold))
-                    Text(currentVoiceDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                Button {
+                    playCurrentVoice()
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 24, height: 24)
                 }
+                .buttonStyle(.borderless)
+                .disabled(currentVoiceAudioPath == nil)
+                .help("试听音色")
 
-                Spacer()
+                ActionPopoverButton(
+                    title: "音色操作",
+                    systemImage: "ellipsis.circle",
+                    showsTitle: false,
+                    items: [
+                        ActionPopoverItem(
+                            id: "select-voice-preset",
+                            title: "选择音色",
+                            systemImage: "rectangle.grid.2x2",
+                            action: openVoiceLibrary
+                        ),
+                        ActionPopoverItem(
+                            id: "clear-selected-voice",
+                            title: "清除选择",
+                            systemImage: "xmark.circle",
+                            isDisabled: currentVoiceAudioPath == nil,
+                            action: {
+                                store.clearSelectedVoicePreset()
+                                voicePlaybackController.stop()
+                            }
+                        )
+                    ]
+                )
+                .help("音色操作")
+                .opacity(isVoiceCardHovered || currentVoiceAudioPath != nil ? 1 : 0.75)
             }
 
-            Button {
-                voiceLibraryStartsWithEditor = false
-                showVoiceLibrary = true
-            } label: {
-                Label("音色库", systemImage: "rectangle.grid.2x2")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(currentVoiceTitle)
+                    .font(.headline)
+                    .lineLimit(1)
+                Text(currentVoiceDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
         }
-        .padding(12)
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+        .contentShape(RoundedRectangle(cornerRadius: 8))
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.14), lineWidth: 1)
+                .strokeBorder(voiceCardBorderColor, lineWidth: isVoiceCardHovered ? 1.5 : 1)
+        }
+        .onHover { isVoiceCardHovered = $0 }
+        .onTapGesture {
+            openVoiceLibrary()
         }
     }
 
@@ -335,10 +427,10 @@ struct GenerateView: View {
         }
 
         if !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "未入库音色"
+            return "外部音频"
         }
 
-        return "未选择音色"
+        return "选择音色"
     }
 
     private var currentVoiceDetail: String {
@@ -350,7 +442,30 @@ struct GenerateView: View {
             return URL(fileURLWithPath: store.generationSettings.voicePath).lastPathComponent
         }
 
-        return "请从音色库选择，或新建一个音色"
+        return "生成前需要选择一个音色"
+    }
+
+    private var currentVoiceAudioPath: String? {
+        let path = store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        return path.isEmpty ? nil : path
+    }
+
+    private var voiceCardBorderColor: Color {
+        if isVoiceCardHovered {
+            return Color.accentColor.opacity(0.55)
+        }
+        return Color.secondary.opacity(0.22)
+    }
+
+    private func openVoiceLibrary() {
+        voiceLibraryStartsWithEditor = false
+        showVoiceLibrary = true
+    }
+
+    private func playCurrentVoice() {
+        guard let path = currentVoiceAudioPath,
+              let sound = NSSound(contentsOfFile: path, byReference: true) else { return }
+        voicePlaybackController.play(sound)
     }
 
     private func chooseOutput() {
@@ -378,6 +493,17 @@ struct GenerateView: View {
         }
     }
 
+    private func exportSelected(includeAll: Bool) {
+        guard let directory = FilePanel.openDirectory() else { return }
+
+        do {
+            try store.exportSelectedGeneratedAudios(to: directory, includeAll: includeAll)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
 }
 
 private struct GeneratedAudioReviewView: View {
@@ -387,56 +513,15 @@ private struct GeneratedAudioReviewView: View {
     @State private var playbackController = AudioPlaybackController()
     @State private var pendingRegenerateAudio: GeneratedAudio?
     @State private var pendingRegenerateText = ""
-    @State private var isConfirmingRegenerateAll = false
     @State private var insertedDrafts: [InsertedAudioDraft] = []
 
-    private var selectedCount: Int {
-        store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
-    }
-
-    private var hasCompletedAudio: Bool {
-        store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
-    }
-
-    private var canStart: Bool {
-        !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && store.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("已生成音频")
                     .font(.headline)
 
                 Spacer()
-
-                Menu {
-                    Button {
-                        exportSelected(includeAll: false)
-                    } label: {
-                        Label("导出所选", systemImage: "checklist.checked")
-                    }
-                    .disabled(selectedCount == 0)
-
-                    Button {
-                        exportSelected(includeAll: true)
-                    } label: {
-                        Label("导出全部", systemImage: "tray.and.arrow.up")
-                    }
-                    .disabled(!hasCompletedAudio)
-
-                    Divider()
-
-                    Button {
-                        isConfirmingRegenerateAll = true
-                    } label: {
-                        Label("重新生成全部", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(store.phase == .generatingSegments || store.phase == .concatenating || !canStart)
-                } label: {
-                    Label("更多", systemImage: "ellipsis.circle")
-                }
             }
 
             LazyVStack(spacing: 8) {
@@ -481,12 +566,6 @@ private struct GeneratedAudioReviewView: View {
                 }
             }
         }
-        .padding(16)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
-        }
         .onDisappear {
             playbackController.stop()
         }
@@ -516,18 +595,6 @@ private struct GeneratedAudioReviewView: View {
         } message: {
             Text("会使用当前文本重新生成，并替换该条已有音频。最终合成音频需要重新合成。")
         }
-        .confirmationDialog(
-            "重新生成全部音频？",
-            isPresented: $isConfirmingRegenerateAll,
-            titleVisibility: .visible
-        ) {
-            Button("重新生成全部", role: .destructive) {
-                store.startGeneration()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("会按当前项目文本重新生成全部分段音频，并替换当前列表。最终合成音频需要重新合成。")
-        }
     }
 
     private func play(_ audio: GeneratedAudio) {
@@ -543,17 +610,6 @@ private struct GeneratedAudioReviewView: View {
 
         do {
             try store.exportGeneratedAudio(audio.id, to: url)
-            actionError = nil
-        } catch {
-            actionError = error.localizedDescription
-        }
-    }
-
-    private func exportSelected(includeAll: Bool) {
-        guard let directory = FilePanel.openDirectory() else { return }
-
-        do {
-            try store.exportSelectedGeneratedAudios(to: directory, includeAll: includeAll)
             actionError = nil
         } catch {
             actionError = error.localizedDescription
@@ -592,12 +648,90 @@ private struct InsertedAudioDraft: Identifiable, Equatable {
     }
 }
 
+private struct ActionPopoverItem: Identifiable {
+    let id: String
+    let title: String
+    let systemImage: String
+    var role: ButtonRole?
+    var isDisabled: Bool = false
+    var action: () -> Void
+}
+
+private struct ActionPopoverButton: View {
+    let title: String
+    let systemImage: String
+    var showsTitle = true
+    let items: [ActionPopoverItem]
+    @State private var isPresented = false
+
+    var body: some View {
+        Button {
+            isPresented.toggle()
+        } label: {
+            if showsTitle {
+                Label(title, systemImage: systemImage)
+            } else {
+                Image(systemName: systemImage)
+                    .frame(width: 24, height: 24)
+            }
+        }
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(items) { item in
+                    ActionPopoverRow(item: item) {
+                        isPresented = false
+                        item.action()
+                    }
+                }
+            }
+            .padding(8)
+            .frame(width: 180, alignment: .leading)
+        }
+    }
+}
+
+private struct ActionPopoverRow: View {
+    let item: ActionPopoverItem
+    var action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(role: item.role, action: action) {
+            Label(item.title, systemImage: item.systemImage)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.borderless)
+        .disabled(item.isDisabled)
+        .foregroundStyle(foregroundStyle)
+        .background(backgroundShape)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .onHover { isHovered = $0 }
+        .opacity(item.isDisabled ? 0.45 : 1)
+    }
+
+    private var foregroundStyle: Color {
+        item.role == .destructive ? .red : .primary
+    }
+
+    @ViewBuilder
+    private var backgroundShape: some View {
+        if isHovered && !item.isDisabled {
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color.accentColor.opacity(0.12))
+        }
+    }
+}
+
 private struct InsertedAudioDraftRow: View {
     let ordinal: Int
     let isRunning: Bool
     @Binding var text: String
     var generate: () -> Void
     var delete: () -> Void
+    @State private var isHovered = false
 
     private var canGenerate: Bool {
         !isRunning && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -652,8 +786,13 @@ private struct InsertedAudioDraftRow: View {
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
         }
+        .onHover { isHovered = $0 }
+    }
+
+    private var rowBorderColor: Color {
+        isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
     }
 }
 
@@ -667,6 +806,7 @@ private struct GeneratedAudioRow: View {
     var export: () -> Void
     var delete: () -> Void
     @State private var draftText: String
+    @State private var isHovered = false
 
     init(
         audio: GeneratedAudio,
@@ -764,38 +904,44 @@ private struct GeneratedAudioRow: View {
             .disabled(!canRegenerate)
             .help("重新生成")
 
-            Menu {
-                Button {
-                    insertBelow()
-                } label: {
-                    Label("向下新增一条", systemImage: "plus.square.on.square")
-                }
-                .disabled(isRunning)
-
-                Divider()
-
-                Button(action: export) {
-                    Label("导出单条", systemImage: "square.and.arrow.up")
-                }
-                .disabled(!canUseAudio)
-
-                Button(role: .destructive, action: delete) {
-                    Label("删除文本和音频", systemImage: "trash")
-                }
-                .disabled(isRunning)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .frame(width: 24, height: 24)
-            }
-            .menuStyle(.borderlessButton)
-            .help("更多")
+            ActionPopoverButton(
+                title: "更多",
+                systemImage: "ellipsis.circle",
+                showsTitle: false,
+                items: [
+                    ActionPopoverItem(
+                        id: "insert-below",
+                        title: "向下新增一条",
+                        systemImage: "plus.square.on.square",
+                        isDisabled: isRunning,
+                        action: insertBelow
+                    ),
+                    ActionPopoverItem(
+                        id: "export-single",
+                        title: "导出单条",
+                        systemImage: "square.and.arrow.up",
+                        isDisabled: !canUseAudio,
+                        action: export
+                    ),
+                    ActionPopoverItem(
+                        id: "delete-audio",
+                        title: "删除文本和音频",
+                        systemImage: "trash",
+                        role: .destructive,
+                        isDisabled: isRunning,
+                        action: delete
+                    )
+                ]
+            )
+            .help("更多操作")
         }
         .padding(10)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
         }
+        .onHover { isHovered = $0 }
     }
 
     private var statusText: String {
@@ -835,6 +981,10 @@ private struct GeneratedAudioRow: View {
         case .failed:
             .red
         }
+    }
+
+    private var rowBorderColor: Color {
+        isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
     }
 }
 
