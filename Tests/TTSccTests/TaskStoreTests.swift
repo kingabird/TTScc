@@ -555,7 +555,7 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .concatenating)
     }
 
-    func testEditingGeneratedAudioTextUpdatesSegmentAndRegeneratesWithEditedText() {
+    func testRegeneratingGeneratedAudioWithReplacementTextCommitsTextBeforeStarting() {
         let segmentID = UUID()
         let runner = FakePythonJobRunner()
         let store = makeStore(runner: runner)
@@ -567,16 +567,51 @@ final class TaskStoreTests: XCTestCase {
         store.phase = .completed
         store.generationSettings.voicePath = "/tmp/voice.wav"
 
-        store.updateGeneratedAudioText(store.generatedAudios[0].id, text: "新文本。")
+        store.regenerateGeneratedAudio(store.generatedAudios[0].id, replacementText: "新文本。")
 
         XCTAssertEqual(store.segments.map(\.text), ["新文本。"])
         XCTAssertEqual(store.generatedAudios.map(\.text), ["新文本。"])
-        XCTAssertEqual(store.generatedAudios.map(\.status), [.pending])
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.running])
         XCTAssertNil(store.finalOutputPath)
 
-        store.regenerateGeneratedAudio(store.generatedAudios[0].id)
-
         XCTAssertEqual(runner.startedSegments.map(\.text), ["新文本。"])
+    }
+
+    func testCommitInsertedGeneratedAudioOnlyPersistsNonEmptyText() {
+        let firstID = UUID()
+        let secondID = UUID()
+        let runner = FakePythonJobRunner()
+        let store = makeStore(runner: runner)
+        store.segments = [
+            Segment(id: firstID, text: "第一段。"),
+            Segment(id: secondID, text: "第二段。")
+        ]
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: firstID, ordinal: 1, text: "第一段。", audioPath: "/tmp/first.wav", isSelected: true, status: .completed),
+            GeneratedAudio(segmentID: secondID, ordinal: 2, text: "第二段。", audioPath: "/tmp/second.wav", isSelected: true, status: .completed)
+        ]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.finalOutputPath = "/tmp/final.wav"
+        store.phase = .completed
+
+        XCTAssertNil(store.commitInsertedGeneratedAudio(after: store.generatedAudios[0].id, text: "   "))
+        XCTAssertEqual(store.segments.map(\.text), ["第一段。", "第二段。"])
+        XCTAssertEqual(store.generatedAudios.map(\.text), ["第一段。", "第二段。"])
+        XCTAssertEqual(store.phase, .completed)
+
+        let insertedID = store.commitInsertedGeneratedAudio(after: store.generatedAudios[0].id, text: "新增一段。")
+
+        XCTAssertEqual(store.segments.map(\.text), ["第一段。", "新增一段。", "第二段。"])
+        XCTAssertEqual(store.generatedAudios.map(\.text), ["第一段。", "新增一段。", "第二段。"])
+        XCTAssertEqual(store.generatedAudios.map(\.ordinal), [1, 2, 3])
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.completed, .pending, .completed])
+        XCTAssertEqual(store.generatedAudios[1].audioPath, nil)
+        XCTAssertNil(store.finalOutputPath)
+        XCTAssertEqual(store.phase, .awaitingConcat)
+
+        XCTAssertNotNil(insertedID)
+        store.regenerateGeneratedAudio(insertedID!)
+        XCTAssertEqual(runner.startedSegments.map(\.text), ["新增一段。"])
     }
 
     func testDeletingGeneratedAudioRemovesMatchingSegmentAndAudioFile() throws {

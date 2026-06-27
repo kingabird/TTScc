@@ -58,16 +58,9 @@ struct GenerateView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("生成音频")
-                        .font(.title2.weight(.semibold))
-                    Text("\(validSegmentCount) 个非空分段可生成")
-                        .foregroundStyle(.secondary)
-                }
-
                 generationSettingsModule
 
-                GenerationProgressView(store: store)
+                GenerationProgressView(store: store, showsDiagnosticLogs: false)
 
                 if !store.generatedAudios.isEmpty {
                     GeneratedAudioReviewView(
@@ -82,6 +75,8 @@ struct GenerateView: View {
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
                 }
+
+                DiagnosticLogView(store: store)
 
                 footerActions
             }
@@ -197,20 +192,11 @@ struct GenerateView: View {
         }
     }
 
-    private func sectionHeader(_ title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.headline)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     private var generationSettingsModule: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                sectionHeader("生成参数", detail: "常用参数和音色放在同一区域，更多控制放在高级标签。")
+                Text("生成参数")
+                    .font(.headline)
 
                 Spacer()
 
@@ -221,13 +207,18 @@ struct GenerateView: View {
                 }
             }
 
-            Picker("参数标签", selection: $selectedParameterTab) {
-                ForEach(GenerationParameterTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
+            HStack {
+                Picker("参数标签", selection: $selectedParameterTab) {
+                    ForEach(GenerationParameterTab.allCases) { tab in
+                        Text(tab.title).tag(tab)
+                    }
                 }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 240)
+
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .frame(width: 240)
 
             switch selectedParameterTab {
             case .common:
@@ -395,7 +386,9 @@ private struct GeneratedAudioReviewView: View {
     @Binding var actionError: String?
     @State private var playbackController = AudioPlaybackController()
     @State private var pendingRegenerateAudio: GeneratedAudio?
+    @State private var pendingRegenerateText = ""
     @State private var isConfirmingRegenerateAll = false
+    @State private var insertedDrafts: [InsertedAudioDraft] = []
 
     private var selectedCount: Int {
         store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
@@ -413,13 +406,8 @@ private struct GeneratedAudioReviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("已生成音频")
-                        .font(.headline)
-                    Text("可直接编辑文本；勾选表示参与本次合成或批量导出；删除会同时删除项目文本。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text("已生成音频")
+                    .font(.headline)
 
                 Spacer()
 
@@ -456,22 +444,18 @@ private struct GeneratedAudioReviewView: View {
                     GeneratedAudioRow(
                         audio: audio,
                         isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
-                        text: Binding(
-                            get: {
-                                store.generatedAudios.first(where: { $0.id == audio.id })?.text ?? audio.text
-                            },
-                            set: { newText in
-                                store.updateGeneratedAudioText(audio.id, text: newText)
-                            }
-                        ),
                         setSelected: { isSelected in
                             store.setGeneratedAudioSelection(audio.id, isSelected: isSelected)
                         },
                         play: {
                             play(audio)
                         },
-                        regenerate: {
+                        regenerate: { draftText in
                             pendingRegenerateAudio = audio
+                            pendingRegenerateText = draftText
+                        },
+                        insertBelow: {
+                            insertedDrafts.append(InsertedAudioDraft(afterAudioID: audio.id))
                         },
                         export: {
                             exportSingle(audio)
@@ -480,6 +464,20 @@ private struct GeneratedAudioReviewView: View {
                             pendingDeleteAudio = audio
                         }
                     )
+
+                    ForEach(insertedDrafts.filter { $0.afterAudioID == audio.id }) { draft in
+                        InsertedAudioDraftRow(
+                            ordinal: audio.ordinal + 1,
+                            isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
+                            text: draftTextBinding(for: draft.id),
+                            generate: {
+                                commitInsertedDraft(draft)
+                            },
+                            delete: {
+                                insertedDrafts.removeAll { $0.id == draft.id }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -506,12 +504,14 @@ private struct GeneratedAudioReviewView: View {
         ) {
             Button("重新生成", role: .destructive) {
                 if let audio = pendingRegenerateAudio {
-                    store.regenerateGeneratedAudio(audio.id)
+                    store.regenerateGeneratedAudio(audio.id, replacementText: pendingRegenerateText)
                 }
                 pendingRegenerateAudio = nil
+                pendingRegenerateText = ""
             }
             Button("取消", role: .cancel) {
                 pendingRegenerateAudio = nil
+                pendingRegenerateText = ""
             }
         } message: {
             Text("会使用当前文本重新生成，并替换该条已有音频。最终合成音频需要重新合成。")
@@ -559,24 +559,142 @@ private struct GeneratedAudioReviewView: View {
             actionError = error.localizedDescription
         }
     }
+
+    private func draftTextBinding(for draftID: UUID) -> Binding<String> {
+        Binding(
+            get: {
+                insertedDrafts.first(where: { $0.id == draftID })?.text ?? ""
+            },
+            set: { newText in
+                guard let index = insertedDrafts.firstIndex(where: { $0.id == draftID }) else { return }
+                insertedDrafts[index].text = newText
+            }
+        )
+    }
+
+    private func commitInsertedDraft(_ draft: InsertedAudioDraft) {
+        let text = insertedDrafts.first(where: { $0.id == draft.id })?.text ?? draft.text
+        guard let insertedID = store.commitInsertedGeneratedAudio(after: draft.afterAudioID, text: text) else { return }
+        insertedDrafts.removeAll { $0.id == draft.id }
+        store.regenerateGeneratedAudio(insertedID)
+    }
+}
+
+private struct InsertedAudioDraft: Identifiable, Equatable {
+    let id: UUID
+    let afterAudioID: GeneratedAudio.ID
+    var text: String
+
+    init(id: UUID = UUID(), afterAudioID: GeneratedAudio.ID, text: String = "") {
+        self.id = id
+        self.afterAudioID = afterAudioID
+        self.text = text
+    }
+}
+
+private struct InsertedAudioDraftRow: View {
+    let ordinal: Int
+    let isRunning: Bool
+    @Binding var text: String
+    var generate: () -> Void
+    var delete: () -> Void
+
+    private var canGenerate: Bool {
+        !isRunning && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Toggle("", isOn: .constant(false))
+                .labelsHidden()
+                .disabled(true)
+                .opacity(0.35)
+
+            Text(String(format: "%02d", ordinal))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Label("草稿", systemImage: "pencil")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+
+                TextEditor(text: $text)
+                    .font(.callout)
+                    .frame(minHeight: 52, maxHeight: 104)
+                    .padding(5)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                    }
+                    .disabled(isRunning)
+            }
+
+            Spacer()
+
+            Button(action: generate) {
+                Image(systemName: "waveform")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(!canGenerate)
+            .help("生成")
+
+            Button(role: .destructive, action: delete) {
+                Image(systemName: "trash")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(isRunning)
+            .help("删除草稿")
+        }
+        .padding(10)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+        }
+    }
 }
 
 private struct GeneratedAudioRow: View {
     let audio: GeneratedAudio
     let isRunning: Bool
-    @Binding var text: String
     var setSelected: (Bool) -> Void
     var play: () -> Void
-    var regenerate: () -> Void
+    var regenerate: (String) -> Void
+    var insertBelow: () -> Void
     var export: () -> Void
     var delete: () -> Void
+    @State private var draftText: String
+
+    init(
+        audio: GeneratedAudio,
+        isRunning: Bool,
+        setSelected: @escaping (Bool) -> Void,
+        play: @escaping () -> Void,
+        regenerate: @escaping (String) -> Void,
+        insertBelow: @escaping () -> Void,
+        export: @escaping () -> Void,
+        delete: @escaping () -> Void
+    ) {
+        self.audio = audio
+        self.isRunning = isRunning
+        self.setSelected = setSelected
+        self.play = play
+        self.regenerate = regenerate
+        self.insertBelow = insertBelow
+        self.export = export
+        self.delete = delete
+        _draftText = State(initialValue: audio.text)
+    }
 
     private var canUseAudio: Bool {
         audio.status == .completed && audio.audioPath != nil
     }
 
     private var canRegenerate: Bool {
-        !isRunning && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isRunning && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -606,11 +724,19 @@ private struct GeneratedAudioRow: View {
                     }
                 }
 
-                TextField("分段文本", text: $text, axis: .vertical)
+                TextEditor(text: $draftText)
                     .font(.callout)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(2...4)
+                    .frame(minHeight: 52, maxHeight: 104)
+                    .padding(5)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                    }
                     .disabled(isRunning)
+                    .onChange(of: audio.text) {
+                        draftText = audio.text
+                    }
 
                 if let errorMessage = audio.errorMessage {
                     Text(errorMessage)
@@ -629,7 +755,9 @@ private struct GeneratedAudioRow: View {
             .disabled(!canUseAudio)
             .help("试听")
 
-            Button(action: regenerate) {
+            Button {
+                regenerate(draftText)
+            } label: {
                 Image(systemName: "arrow.clockwise")
                     .frame(width: 24, height: 24)
             }
@@ -637,6 +765,15 @@ private struct GeneratedAudioRow: View {
             .help("重新生成")
 
             Menu {
+                Button {
+                    insertBelow()
+                } label: {
+                    Label("向下新增一条", systemImage: "plus.square.on.square")
+                }
+                .disabled(isRunning)
+
+                Divider()
+
                 Button(action: export) {
                     Label("导出单条", systemImage: "square.and.arrow.up")
                 }

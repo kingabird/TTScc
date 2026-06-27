@@ -2,7 +2,7 @@ import SwiftUI
 
 struct GenerationProgressView: View {
     @Bindable var store: TaskStore
-    @State private var showLogs = false
+    var showsDiagnosticLogs = true
 
     private var progress: Double {
         guard store.totalSegments > 0 else { return 0 }
@@ -38,10 +38,9 @@ struct GenerationProgressView: View {
                 }
             }
 
-            if let outputPath = store.finalOutputPath, store.phase == .completed {
-                Label(outputPath, systemImage: "checkmark.circle")
+            if store.finalOutputPath != nil, store.phase == .completed {
+                Label("合成音频已生成", systemImage: "checkmark.circle")
                     .foregroundStyle(.green)
-                    .textSelection(.enabled)
             }
 
             if let message = store.errorMessage, store.phase == .failed {
@@ -50,21 +49,8 @@ struct GenerationProgressView: View {
                     .textSelection(.enabled)
             }
 
-            if !store.logs.isEmpty {
-                DisclosureGroup("诊断日志", isExpanded: $showLogs) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(store.logs.enumerated()), id: \.offset) { _, line in
-                            Text(line)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.top, 8)
-                }
-                .padding(10)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            if showsDiagnosticLogs {
+                DiagnosticLogView(store: store)
             }
         }
     }
@@ -113,6 +99,30 @@ struct GenerationProgressView: View {
             "exclamationmark.triangle"
         case .cancelled:
             "stop.circle"
+        }
+    }
+}
+
+struct DiagnosticLogView: View {
+    @Bindable var store: TaskStore
+    @State private var showLogs = false
+
+    var body: some View {
+        if !store.logs.isEmpty {
+            DisclosureGroup("诊断日志", isExpanded: $showLogs) {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(store.logs.enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .padding(10)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }

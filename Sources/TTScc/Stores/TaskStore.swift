@@ -429,6 +429,42 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
+    @discardableResult
+    public func commitInsertedGeneratedAudio(after audioID: GeneratedAudio.ID, text: String) -> GeneratedAudio.ID? {
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedText.isEmpty else { return nil }
+        guard phase != .generatingSegments && phase != .concatenating else { return nil }
+        guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return nil }
+
+        let currentAudio = generatedAudios[audioIndex]
+        let newSegment = Segment(text: trimmedText)
+        if let segmentIndex = segments.firstIndex(where: { $0.id == currentAudio.segmentID }) {
+            segments.insert(newSegment, at: segments.index(after: segmentIndex))
+        } else {
+            segments.append(newSegment)
+        }
+
+        generatedAudios.insert(
+            GeneratedAudio(
+                segmentID: newSegment.id,
+                ordinal: audioIndex + 2,
+                text: trimmedText,
+                audioPath: nil,
+                isSelected: true,
+                status: .pending
+            ),
+            at: generatedAudios.index(after: audioIndex)
+        )
+        renumberGeneratedAudios()
+        resetProgressForGeneratedAudios()
+        finalOutputPath = nil
+        if phase == .completed {
+            phase = .awaitingConcat
+        }
+        saveCurrentProject()
+        return generatedAudios[audioIndex + 1].id
+    }
+
     public func deleteGeneratedAudio(_ audioID: GeneratedAudio.ID) throws {
         guard let index = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
         let audio = generatedAudios.remove(at: index)
@@ -483,10 +519,15 @@ public final class TaskStore {
         }
     }
 
-    public func regenerateGeneratedAudio(_ audioID: GeneratedAudio.ID) {
-        guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
-        guard let segment = segments.first(where: { $0.id == generatedAudios[audioIndex].segmentID }) else { return }
+    public func regenerateGeneratedAudio(_ audioID: GeneratedAudio.ID, replacementText: String? = nil) {
+        guard generatedAudios.contains(where: { $0.id == audioID }) else { return }
         guard phase != .generatingSegments && phase != .concatenating else { return }
+        if let replacementText {
+            guard !replacementText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            updateGeneratedAudioText(audioID, text: replacementText)
+        }
+        guard let refreshedAudioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
+        guard let segment = segments.first(where: { $0.id == generatedAudios[refreshedAudioIndex].segmentID }) else { return }
         guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard !generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
 
@@ -502,12 +543,12 @@ public final class TaskStore {
         currentSegmentIndex = 1
         currentSegmentPreview = segment.text
         phase = .generatingSegments
-        if let audioPath = generatedAudios[audioIndex].audioPath {
+        if let audioPath = generatedAudios[refreshedAudioIndex].audioPath {
             try? FileManager.default.removeItem(atPath: audioPath)
         }
-        generatedAudios[audioIndex].audioPath = nil
-        generatedAudios[audioIndex].status = .running
-        generatedAudios[audioIndex].errorMessage = nil
+        generatedAudios[refreshedAudioIndex].audioPath = nil
+        generatedAudios[refreshedAudioIndex].status = .running
+        generatedAudios[refreshedAudioIndex].errorMessage = nil
         finalOutputPath = nil
         saveCurrentProject()
 
@@ -524,8 +565,10 @@ public final class TaskStore {
         } catch {
             phase = .failed
             errorMessage = error.localizedDescription
-            generatedAudios[audioIndex].status = .failed
-            generatedAudios[audioIndex].errorMessage = error.localizedDescription
+            if let failedAudioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) {
+                generatedAudios[failedAudioIndex].status = .failed
+                generatedAudios[failedAudioIndex].errorMessage = error.localizedDescription
+            }
             activeRegenerationAudioID = nil
             activeGenerationSegments = nil
             activeGenerationID = nil
