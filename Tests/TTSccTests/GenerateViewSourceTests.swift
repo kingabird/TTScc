@@ -97,6 +97,52 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testGenerationProgressRemovesSegmentPreviewAndInlineSynthesisPrompt() throws {
+        let source = try generationProgressViewSource()
+
+        XCTAssertFalse(
+            source.contains("Text(\"当前分段\")"),
+            "Generation progress should no longer show the current segment preview."
+        )
+        XCTAssertFalse(
+            source.contains("合成音频已生成"),
+            "Synthesis status belongs in the generated-audio area, not the progress module."
+        )
+    }
+
+    func testGeneratedAudioAreaIncludesSynthesisStatusModule() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("synthesisStatusModule"),
+            "GenerateView should render synthesis status under the generated audio list."
+        )
+        XCTAssertTrue(
+            source.contains("Text(\"合成状态\")"),
+            "The synthesis status module should have a concise title."
+        )
+        XCTAssertTrue(
+            source.contains("Text(synthesisStatusText)"),
+            "The synthesis status module should show whether audio is synthesized."
+        )
+    }
+
+    func testResetParametersSitsOnParameterTabRow() throws {
+        let source = try generateViewSource()
+
+        guard let tabsRange = source.range(of: "private var parameterTabRow") else {
+            return XCTFail("GenerateView should extract the common/advanced tab row so reset parameters lives with it.")
+        }
+        let suffix = String(source[tabsRange.lowerBound...])
+        let rowEnd = suffix.range(of: "private var commonGenerationSettings")?.lowerBound ?? suffix.endIndex
+        let rowSource = String(suffix[..<rowEnd])
+
+        XCTAssertTrue(
+            rowSource.contains("Label(\"重置参数\", systemImage: \"arrow.counterclockwise\")"),
+            "Reset parameters should sit on the same row as the common/advanced tabs."
+        )
+    }
+
     private func generateViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL
@@ -105,6 +151,17 @@ final class GenerateViewSourceTests: XCTestCase {
             .deletingLastPathComponent()
         let sourceURL = packageRoot
             .appendingPathComponent("Sources/TTScc/Views/GenerateView.swift")
+        return try String(contentsOf: sourceURL, encoding: .utf8)
+    }
+
+    private func generationProgressViewSource() throws -> String {
+        let testFileURL = URL(fileURLWithPath: #filePath)
+        let packageRoot = testFileURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let sourceURL = packageRoot
+            .appendingPathComponent("Sources/TTScc/Views/GenerationProgressView.swift")
         return try String(contentsOf: sourceURL, encoding: .utf8)
     }
 }

@@ -58,6 +58,10 @@ struct GenerateView: View {
         !store.generatedAudios.isEmpty
     }
 
+    private var hasGeneratedOutput: Bool {
+        hasGeneratedAudios || store.finalOutputPath != nil
+    }
+
     private var selectedGeneratedAudioCount: Int {
         store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
     }
@@ -81,6 +85,8 @@ struct GenerateView: View {
                         pendingDeleteAudio: $pendingDeleteAudio,
                         actionError: $actionError
                     )
+
+                    synthesisStatusModule
                 }
 
                 if let actionError {
@@ -156,6 +162,16 @@ struct GenerateView: View {
         HStack(spacing: 8) {
             Spacer()
 
+            if hasGeneratedOutput {
+                Button {
+                    store.selectedStep = .edit
+                    store.saveCurrentProject()
+                } label: {
+                    Label("编辑分段", systemImage: "text.badge.plus")
+                }
+                .buttonStyle(.borderless)
+            }
+
             ActionPopoverButton(
                 title: "导出",
                 systemImage: "square.and.arrow.up",
@@ -197,11 +213,13 @@ struct GenerateView: View {
                     Label("取消", systemImage: "stop.circle")
                 }
             } else {
-                Button {
-                    store.selectedStep = .edit
-                    store.saveCurrentProject()
-                } label: {
-                    Label("上一步", systemImage: "chevron.left")
+                if !hasGeneratedOutput {
+                    Button {
+                        store.selectedStep = .edit
+                        store.saveCurrentProject()
+                    } label: {
+                        Label("上一步", systemImage: "chevron.left")
+                    }
                 }
 
                 if hasGeneratedAudios {
@@ -258,29 +276,9 @@ struct GenerateView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("生成参数")
                     .font(.headline)
-
-                Spacer()
-
-                Button {
-                    store.resetGenerationParameters()
-                } label: {
-                    Label("重置参数", systemImage: "arrow.counterclockwise")
-                }
             }
 
-            HStack {
-                Picker("参数标签", selection: $selectedParameterTab) {
-                    ForEach(GenerationParameterTab.allCases) { tab in
-                        Text(tab.title).tag(tab)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize(horizontal: true, vertical: false)
-
-                Spacer()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            parameterTabRow
 
             switch selectedParameterTab {
             case .common:
@@ -295,6 +293,28 @@ struct GenerateView: View {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
         }
+    }
+
+    private var parameterTabRow: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Picker("参数标签", selection: $selectedParameterTab) {
+                ForEach(GenerationParameterTab.allCases) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize(horizontal: true, vertical: false)
+
+            Spacer()
+
+            Button {
+                store.resetGenerationParameters()
+            } label: {
+                Label("重置参数", systemImage: "arrow.counterclockwise")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var commonGenerationSettings: some View {
@@ -341,6 +361,43 @@ struct GenerateView: View {
             voicePresetPanel
                 .frame(width: 280)
         }
+    }
+
+    private var synthesisStatusModule: some View {
+        HStack(spacing: 10) {
+            Image(systemName: synthesisStatusImage)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(synthesisStatusColor)
+                .frame(width: 24, height: 24)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("合成状态")
+                    .font(.headline)
+                Text(synthesisStatusText)
+                    .font(.callout)
+                    .foregroundStyle(synthesisStatusColor)
+            }
+
+            Spacer()
+        }
+        .padding(12)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.14), lineWidth: 1)
+        }
+    }
+
+    private var synthesisStatusText: String {
+        store.finalOutputPath == nil ? "未合成音频" : "已合成音频"
+    }
+
+    private var synthesisStatusImage: String {
+        store.finalOutputPath == nil ? "waveform.path.badge.minus" : "checkmark.circle.fill"
+    }
+
+    private var synthesisStatusColor: Color {
+        store.finalOutputPath == nil ? .secondary : .green
     }
 
     private var voicePresetPanel: some View {

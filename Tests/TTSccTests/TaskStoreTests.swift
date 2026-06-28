@@ -87,7 +87,7 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedStep, .import)
     }
 
-    func testOpenExistingProjectRestoresSnapshotAndMovesToEditStep() throws {
+    func testOpenExistingProjectRestoresSnapshotAndMovesToEditStepWhenNoAudioExists() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let projectID = UUID()
         try projectLibraryStore.upsert(
@@ -98,6 +98,79 @@ final class TaskStoreTests: XCTestCase {
                 splitSettings: SplitSettings(),
                 generationSettings: GenerationSettings(),
                 selectedStep: .generate,
+                phase: .idle,
+                completedSegments: 1,
+                totalSegments: 1,
+                currentSegmentPreview: "历史分段"
+            ),
+            updatedAt: Date(timeIntervalSince1970: 100)
+        )
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            projectLibraryStore: projectLibraryStore
+        )
+
+        try store.openProject(projectID)
+
+        XCTAssertEqual(store.currentProjectID, projectID)
+        XCTAssertEqual(store.sourceText, "历史项目")
+        XCTAssertEqual(store.segments.map(\.text), ["历史分段"])
+        XCTAssertEqual(store.selectedStep, .edit)
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertNil(store.finalOutputPath)
+    }
+
+    func testOpenExistingProjectWithGeneratedAudioMovesToGenerateStep() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let projectID = UUID()
+        let segmentID = UUID()
+        try projectLibraryStore.upsert(
+            projectID: projectID,
+            snapshot: ProjectSnapshot(
+                sourceText: "历史项目",
+                segments: [Segment(id: segmentID, text: "历史分段")],
+                splitSettings: SplitSettings(),
+                generationSettings: GenerationSettings(),
+                selectedStep: .edit,
+                phase: .awaitingConcat,
+                completedSegments: 1,
+                totalSegments: 1,
+                currentSegmentPreview: "历史分段",
+                generatedAudios: [
+                    GeneratedAudio(
+                        segmentID: segmentID,
+                        ordinal: 1,
+                        text: "历史分段",
+                        audioPath: "/tmp/segment.wav",
+                        isSelected: true,
+                        status: .completed
+                    )
+                ]
+            ),
+            updatedAt: Date(timeIntervalSince1970: 100)
+        )
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            projectLibraryStore: projectLibraryStore
+        )
+
+        try store.openProject(projectID)
+
+        XCTAssertEqual(store.selectedStep, .generate)
+        XCTAssertEqual(store.generatedAudios.count, 1)
+    }
+
+    func testOpenExistingProjectWithFinalOutputMovesToGenerateStep() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let projectID = UUID()
+        try projectLibraryStore.upsert(
+            projectID: projectID,
+            snapshot: ProjectSnapshot(
+                sourceText: "历史项目",
+                segments: [Segment(text: "历史分段")],
+                splitSettings: SplitSettings(),
+                generationSettings: GenerationSettings(),
+                selectedStep: .edit,
                 phase: .completed,
                 completedSegments: 1,
                 totalSegments: 1,
@@ -113,11 +186,7 @@ final class TaskStoreTests: XCTestCase {
 
         try store.openProject(projectID)
 
-        XCTAssertEqual(store.currentProjectID, projectID)
-        XCTAssertEqual(store.sourceText, "历史项目")
-        XCTAssertEqual(store.segments.map(\.text), ["历史分段"])
-        XCTAssertEqual(store.selectedStep, .edit)
-        XCTAssertEqual(store.phase, .completed)
+        XCTAssertEqual(store.selectedStep, .generate)
         XCTAssertEqual(store.finalOutputPath, "/tmp/final.wav")
     }
 

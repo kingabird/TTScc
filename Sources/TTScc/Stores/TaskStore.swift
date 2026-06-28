@@ -244,7 +244,7 @@ public final class TaskStore {
         cancelActiveGenerationIfNeeded()
         applySnapshot(project.snapshot, restoringInFlightPhase: true)
         currentProjectID = project.id
-        selectedStep = .edit
+        selectedStep = project.snapshot.hasGeneratedOutput ? .generate : .edit
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
         activeGenerationID = nil
@@ -951,5 +951,10 @@ private extension ProjectSnapshot {
         }
         return segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         || !generatedAudios.isEmpty
+        || finalOutputPath != nil
+    }
+
+    var hasGeneratedOutput: Bool {
+        !generatedAudios.isEmpty || finalOutputPath != nil
     }
 }

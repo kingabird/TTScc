@@ -27,22 +27,6 @@ struct GenerationProgressView: View {
             .padding(12)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
 
-            if !store.currentSegmentPreview.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("当前分段")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(store.currentSegmentPreview)
-                        .lineLimit(4)
-                        .textSelection(.enabled)
-                }
-            }
-
-            if store.finalOutputPath != nil, store.phase == .completed {
-                Label("合成音频已生成", systemImage: "checkmark.circle")
-                    .foregroundStyle(.green)
-            }
-
             if let message = store.errorMessage, store.phase == .failed {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
