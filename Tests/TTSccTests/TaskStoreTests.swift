@@ -644,6 +644,24 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .concatenating)
     }
 
+    func testSetAllGeneratedAudioSelectionOnlyUpdatesCompletedAudiosWithFiles() {
+        let store = makeStore(runner: FakePythonJobRunner())
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: UUID(), ordinal: 1, text: "第一段。", audioPath: "/tmp/segment-1.wav", isSelected: false, status: .completed),
+            GeneratedAudio(segmentID: UUID(), ordinal: 2, text: "第二段。", audioPath: nil, isSelected: false, status: .completed),
+            GeneratedAudio(segmentID: UUID(), ordinal: 3, text: "第三段。", audioPath: "/tmp/segment-3.wav", isSelected: false, status: .pending),
+            GeneratedAudio(segmentID: UUID(), ordinal: 4, text: "第四段。", audioPath: "/tmp/segment-4.wav", isSelected: false, status: .completed)
+        ]
+
+        store.setAllGeneratedAudioSelection(true)
+
+        XCTAssertEqual(store.generatedAudios.map(\.isSelected), [true, false, false, true])
+
+        store.setAllGeneratedAudioSelection(false)
+
+        XCTAssertEqual(store.generatedAudios.map(\.isSelected), [false, false, false, false])
+    }
+
     func testRegeneratingGeneratedAudioWithReplacementTextCommitsTextBeforeStarting() {
         let segmentID = UUID()
         let runner = FakePythonJobRunner()

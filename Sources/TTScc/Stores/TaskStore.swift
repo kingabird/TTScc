@@ -410,6 +410,13 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
+    public func setAllGeneratedAudioSelection(_ isSelected: Bool) {
+        for index in generatedAudios.indices where canSelectGeneratedAudio(generatedAudios[index]) {
+            generatedAudios[index].isSelected = isSelected
+        }
+        saveCurrentProject()
+    }
+
     public func updateGeneratedAudioText(_ audioID: GeneratedAudio.ID, text: String) {
         guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
         guard phase != .generatingSegments && phase != .concatenating else { return }
@@ -914,6 +921,10 @@ public final class TaskStore {
             try FileManager.default.removeItem(at: destinationURL)
         }
         try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+    }
+
+    private func canSelectGeneratedAudio(_ audio: GeneratedAudio) -> Bool {
+        audio.status == .completed && audio.audioPath != nil
     }
 
     private func formattedGenerationDuration() -> String {

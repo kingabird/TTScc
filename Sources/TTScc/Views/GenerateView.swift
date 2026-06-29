@@ -572,6 +572,18 @@ private struct GeneratedAudioReviewView: View {
     @State private var pendingRegenerateText = ""
     @State private var insertedDrafts: [InsertedAudioDraft] = []
 
+    private var selectableAudioCount: Int {
+        store.generatedAudios.filter { canSelect($0) }.count
+    }
+
+    private var selectedAudioCount: Int {
+        store.generatedAudios.filter { canSelect($0) && $0.isSelected }.count
+    }
+
+    private var isAllSelectableAudioSelected: Bool {
+        selectableAudioCount > 0 && selectedAudioCount == selectableAudioCount
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
@@ -579,6 +591,19 @@ private struct GeneratedAudioReviewView: View {
                     .font(.headline)
 
                 Spacer()
+
+                Toggle(isOn: Binding(
+                    get: { isAllSelectableAudioSelected },
+                    set: { store.setAllGeneratedAudioSelection($0) }
+                )) {
+                    Text("全选")
+                }
+                .toggleStyle(.checkbox)
+                .disabled(selectableAudioCount == 0)
+
+                Text("\(selectedAudioCount) / \(selectableAudioCount)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
 
             LazyVStack(spacing: 8) {
@@ -658,6 +683,10 @@ private struct GeneratedAudioReviewView: View {
         guard audio.status == .completed, let audioPath = audio.audioPath else { return }
         guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
         playbackController.play(sound)
+    }
+
+    private func canSelect(_ audio: GeneratedAudio) -> Bool {
+        audio.status == .completed && audio.audioPath != nil
     }
 
     private func exportSingle(_ audio: GeneratedAudio) {
