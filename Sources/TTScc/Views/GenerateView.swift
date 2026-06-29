@@ -18,8 +18,16 @@ private enum GenerationParameterTab: String, CaseIterable, Identifiable {
 }
 
 extension NSSound: PlayableAudio {
+    var isAudioPlaying: Bool {
+        isPlaying
+    }
+
     func playAudio() {
         play()
+    }
+
+    func pauseAudio() {
+        pause()
     }
 
     func stopAudio() {
@@ -568,9 +576,13 @@ private struct GeneratedAudioReviewView: View {
     @Binding var pendingDeleteAudio: GeneratedAudio?
     @Binding var actionError: String?
     @State private var playbackController = AudioPlaybackController()
+    @State private var activePlaybackAudioID: GeneratedAudio.ID?
+    @State private var playingAudioID: GeneratedAudio.ID?
+    @State private var playbackProgress: Double = 0
     @State private var pendingRegenerateAudio: GeneratedAudio?
     @State private var pendingRegenerateText = ""
     @State private var insertedDrafts: [InsertedAudioDraft] = []
+    private let playbackTimer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     private var selectableAudioCount: Int {
         store.generatedAudios.filter { canSelect($0) }.count
@@ -611,15 +623,23 @@ private struct GeneratedAudioReviewView: View {
                     GeneratedAudioRow(
                         audio: audio,
                         isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
+                        isPlaying: playingAudioID == audio.id,
+                        playbackProgress: activePlaybackAudioID == audio.id ? playbackProgress : 0,
                         setSelected: { isSelected in
                             store.setGeneratedAudioSelection(audio.id, isSelected: isSelected)
                         },
                         play: {
-                            play(audio)
+                            togglePlayback(audio)
                         },
                         regenerate: { draftText in
                             pendingRegenerateAudio = audio
                             pendingRegenerateText = draftText
+                        },
+                        refreshWaveform: {
+                            try? store.refreshGeneratedAudioWaveform(audio.id)
+                        },
+                        playFromWaveform: { progress in
+                            playFromWaveform(audio, progress: progress)
                         },
                         insertBelow: {
                             insertedDrafts.append(InsertedAudioDraft(afterAudioID: audio.id))
@@ -650,6 +670,21 @@ private struct GeneratedAudioReviewView: View {
         }
         .onDisappear {
             playbackController.stop()
+            activePlaybackAudioID = nil
+            playingAudioID = nil
+            playbackProgress = 0
+        }
+        .onReceive(playbackTimer) { _ in
+            guard let activePlaybackAudioID else { return }
+            playbackProgress = playbackController.progress(id: activePlaybackAudioID)
+            playbackController.refreshPlaybackState()
+            if let playingAudioID, !playbackController.isPlaying(id: playingAudioID) {
+                self.playingAudioID = nil
+            }
+            if !playbackController.hasCurrentAudio(id: activePlaybackAudioID) {
+                self.activePlaybackAudioID = nil
+                playbackProgress = 0
+            }
         }
         .confirmationDialog(
             "重新生成这条音频？",
@@ -679,10 +714,22 @@ private struct GeneratedAudioReviewView: View {
         }
     }
 
-    private func play(_ audio: GeneratedAudio) {
+    private func togglePlayback(_ audio: GeneratedAudio) {
         guard audio.status == .completed, let audioPath = audio.audioPath else { return }
         guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
-        playbackController.play(sound)
+        let isPlaying = playbackController.toggle(sound, id: audio.id)
+        activePlaybackAudioID = audio.id
+        playingAudioID = isPlaying ? audio.id : nil
+        playbackProgress = playbackController.progress(id: audio.id)
+    }
+
+    private func playFromWaveform(_ audio: GeneratedAudio, progress: Double) {
+        guard audio.status == .completed, let audioPath = audio.audioPath else { return }
+        guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
+        playbackController.play(sound, id: audio.id, startProgress: progress)
+        activePlaybackAudioID = audio.id
+        playingAudioID = audio.id
+        playbackProgress = playbackController.progress(id: audio.id)
     }
 
     private func canSelect(_ audio: GeneratedAudio) -> Bool {
@@ -885,9 +932,13 @@ private struct InsertedAudioDraftRow: View {
 private struct GeneratedAudioRow: View {
     let audio: GeneratedAudio
     let isRunning: Bool
+    let isPlaying: Bool
+    let playbackProgress: Double
     var setSelected: (Bool) -> Void
     var play: () -> Void
     var regenerate: (String) -> Void
+    var refreshWaveform: () -> Void
+    var playFromWaveform: (Double) -> Void
     var insertBelow: () -> Void
     var export: () -> Void
     var delete: () -> Void
@@ -897,18 +948,26 @@ private struct GeneratedAudioRow: View {
     init(
         audio: GeneratedAudio,
         isRunning: Bool,
+        isPlaying: Bool,
+        playbackProgress: Double,
         setSelected: @escaping (Bool) -> Void,
         play: @escaping () -> Void,
         regenerate: @escaping (String) -> Void,
+        refreshWaveform: @escaping () -> Void,
+        playFromWaveform: @escaping (Double) -> Void,
         insertBelow: @escaping () -> Void,
         export: @escaping () -> Void,
         delete: @escaping () -> Void
     ) {
         self.audio = audio
         self.isRunning = isRunning
+        self.isPlaying = isPlaying
+        self.playbackProgress = playbackProgress
         self.setSelected = setSelected
         self.play = play
         self.regenerate = regenerate
+        self.refreshWaveform = refreshWaveform
+        self.playFromWaveform = playFromWaveform
         self.insertBelow = insertBelow
         self.export = export
         self.delete = delete
@@ -938,31 +997,9 @@ private struct GeneratedAudioRow: View {
                 .frame(width: 28, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Label(statusText, systemImage: statusImage)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(statusColor)
+                statusLine
 
-                    if audio.status == .running {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 48)
-                    }
-                }
-
-                TextEditor(text: $draftText)
-                    .font(.callout)
-                    .frame(minHeight: 52, maxHeight: 104)
-                    .padding(5)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
-                    }
-                    .disabled(isRunning)
-                    .onChange(of: audio.text) {
-                        draftText = audio.text
-                    }
+                textAndWaveformRow
 
                 if let errorMessage = audio.errorMessage {
                     Text(errorMessage)
@@ -975,11 +1012,11 @@ private struct GeneratedAudioRow: View {
             Spacer()
 
             Button(action: play) {
-                Image(systemName: "play.fill")
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 24, height: 24)
             }
             .disabled(!canUseAudio)
-            .help("试听")
+            .help(isPlaying ? "暂停" : "试听")
 
             Button {
                 regenerate(draftText)
@@ -1028,6 +1065,55 @@ private struct GeneratedAudioRow: View {
                 .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
         }
         .onHover { isHovered = $0 }
+        .onAppear(perform: refreshWaveformIfNeeded)
+        .onChange(of: audio.audioPath) {
+            refreshWaveformIfNeeded()
+        }
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 8) {
+            Label(statusText, systemImage: statusImage)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(statusColor)
+
+            if audio.status == .running {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 48)
+            }
+        }
+    }
+
+    private var textAndWaveformRow: some View {
+        HStack(alignment: .top, spacing: 10) {
+            TextEditor(text: $draftText)
+                .font(.callout)
+                .frame(minHeight: 58, maxHeight: 104)
+                .padding(5)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                }
+                .disabled(isRunning)
+                .onChange(of: audio.text) {
+                    draftText = audio.text
+                }
+
+            AudioWaveformView(
+                peaks: audio.waveformPeaks,
+                progress: playbackProgress,
+                isEnabled: canUseAudio,
+                onSeek: playFromWaveform
+            )
+            .frame(width: 192, height: 68)
+        }
+    }
+
+    private func refreshWaveformIfNeeded() {
+        guard canUseAudio else { return }
+        refreshWaveform()
     }
 
     private var statusText: String {
@@ -1071,6 +1157,62 @@ private struct GeneratedAudioRow: View {
 
     private var rowBorderColor: Color {
         isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
+    }
+}
+
+private struct AudioWaveformView: View {
+    let peaks: [Double]
+    let progress: Double
+    let isEnabled: Bool
+    var onSeek: (Double) -> Void
+
+    private var displayPeaks: [Double] {
+        peaks.isEmpty ? Array(repeating: 0.08, count: 32) : peaks
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            Canvas { context, size in
+                guard !displayPeaks.isEmpty else { return }
+
+                let clampedProgress = min(1, max(0, progress))
+                let progressX = size.width * clampedProgress
+                let barWidth = max(1, size.width / CGFloat(displayPeaks.count) * 0.55)
+                let step = size.width / CGFloat(displayPeaks.count)
+                let centerY = size.height / 2
+                let minimumHeight: CGFloat = 2
+
+                for (index, peak) in displayPeaks.enumerated() {
+                    let normalizedPeak = min(1, max(0, peak))
+                    let barHeight = max(minimumHeight, size.height * CGFloat(normalizedPeak))
+                    let originX = CGFloat(index) * step + (step - barWidth) / 2
+                    let rect = CGRect(
+                        x: originX,
+                        y: centerY - barHeight / 2,
+                        width: barWidth,
+                        height: barHeight
+                    )
+                    let path = Path(roundedRect: rect, cornerRadius: barWidth / 2)
+                    let baseColor = isEnabled ? Color.secondary.opacity(0.24) : Color.secondary.opacity(0.18)
+                    let playedColor = isEnabled ? Color.secondary.opacity(0.48) : Color.secondary.opacity(0.18)
+                    context.fill(path, with: .color(originX <= progressX ? playedColor : baseColor))
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onEnded { value in
+                    guard isEnabled, proxy.size.width > 0 else { return }
+                    let progress = min(1, max(0, value.location.x / proxy.size.width))
+                    onSeek(progress)
+                }
+            )
+        }
+        .background(Color.secondary.opacity(isEnabled ? 0.06 : 0.08), in: RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.secondary.opacity(isEnabled ? 0.12 : 0.16), lineWidth: 1)
+        }
+        .accessibilityHidden(true)
     }
 }
 

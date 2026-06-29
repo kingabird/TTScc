@@ -127,6 +127,74 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testGeneratedAudioRowsRenderWaveformBesideTextEditor() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("private var textAndWaveformRow"),
+            "Generated audio rows should place the waveform beside the text editor."
+        )
+        XCTAssertTrue(
+            source.contains("AudioWaveformView("),
+            "Generated audio rows should render cached waveform data."
+        )
+        XCTAssertTrue(
+            source.contains("isEnabled: canUseAudio"),
+            "Rows without generated audio should keep a disabled gray waveform placeholder."
+        )
+    }
+
+    func testGeneratedAudioWaveformSupportsClickToPlayAndProgress() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("playFromWaveform: { progress in"),
+            "Generated audio rows should pass waveform click progress back to playback."
+        )
+        XCTAssertTrue(
+            source.contains("progress: playbackProgress"),
+            "Waveform rendering should receive the current playback progress."
+        )
+        XCTAssertTrue(
+            source.contains(".gesture(DragGesture(minimumDistance: 0)"),
+            "Waveform should support click-to-play by reading the clicked x position."
+        )
+    }
+
+    func testGeneratedAudioPlayButtonCanShowPauseState() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("Image(systemName: isPlaying ? \"pause.fill\" : \"play.fill\")"),
+            "Generated audio rows should turn the original play button into a pause button while the row is playing."
+        )
+        XCTAssertTrue(
+            source.contains(".help(isPlaying ? \"暂停\" : \"试听\")"),
+            "The play button help text should match the current play or pause action."
+        )
+    }
+
+    func testGeneratedAudioWaveformUsesGrayProgressWithoutPlayheadLine() throws {
+        let source = try audioWaveformViewSource()
+
+        XCTAssertTrue(
+            source.contains("Color.secondary.opacity(0.24)"),
+            "Waveform bars should default to a gray base color instead of the app accent color."
+        )
+        XCTAssertTrue(
+            source.contains("Color.secondary.opacity(0.48)"),
+            "Waveform playback progress should use a stronger gray fill."
+        )
+        XCTAssertFalse(
+            source.contains("Color.accentColor"),
+            "Waveform rendering should not use the app accent color by default."
+        )
+        XCTAssertFalse(
+            source.contains("playhead"),
+            "Waveform progress should not draw a separate vertical playhead line."
+        )
+    }
+
     func testResetParametersSitsOnParameterTabRow() throws {
         let source = try generateViewSource()
 
@@ -163,5 +231,15 @@ final class GenerateViewSourceTests: XCTestCase {
         let sourceURL = packageRoot
             .appendingPathComponent("Sources/TTScc/Views/GenerationProgressView.swift")
         return try String(contentsOf: sourceURL, encoding: .utf8)
+    }
+
+    private func audioWaveformViewSource() throws -> String {
+        let source = try generateViewSource()
+        guard let start = source.range(of: "private struct AudioWaveformView") else {
+            throw NSError(domain: "GenerateViewSourceTests", code: 1)
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "private struct AdvancedGenerationSettingsView")?.lowerBound ?? suffix.endIndex
+        return String(suffix[..<end])
     }
 }

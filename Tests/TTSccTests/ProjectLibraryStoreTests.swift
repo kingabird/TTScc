@@ -76,6 +76,40 @@ final class ProjectLibraryStoreTests: XCTestCase {
         XCTAssertEqual(projects.map(\.title), ["第一行标题", "分段标题"])
     }
 
+    func testGeneratedAudioWaveformCachePersistsWithProjectSnapshot() throws {
+        let store = ProjectLibraryStore(fileURL: temporaryLibraryURL())
+        let projectID = UUID()
+        let modifiedAt = Date(timeIntervalSince1970: 200)
+        let audio = GeneratedAudio(
+            segmentID: UUID(),
+            ordinal: 1,
+            text: "第一段。",
+            audioPath: "/tmp/segment.wav",
+            isSelected: true,
+            status: .completed,
+            waveformPeaks: [0, 0.5, 1.0],
+            waveformSourceModifiedAt: modifiedAt
+        )
+
+        try store.upsert(
+            projectID: projectID,
+            snapshot: ProjectSnapshot(
+                sourceText: "第一段。",
+                segments: [Segment(text: "第一段。")],
+                splitSettings: SplitSettings(),
+                generationSettings: GenerationSettings(),
+                selectedStep: .generate,
+                phase: .awaitingConcat,
+                generatedAudios: [audio]
+            ),
+            updatedAt: Date(timeIntervalSince1970: 100)
+        )
+
+        let restoredAudio = try XCTUnwrap(store.loadProject(projectID)?.snapshot.generatedAudios.first)
+        XCTAssertEqual(restoredAudio.waveformPeaks, [0, 0.5, 1.0])
+        XCTAssertEqual(restoredAudio.waveformSourceModifiedAt, modifiedAt)
+    }
+
     private func snapshot(sourceText: String) -> ProjectSnapshot {
         ProjectSnapshot(
             sourceText: sourceText,

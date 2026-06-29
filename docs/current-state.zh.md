@@ -1,6 +1,6 @@
 # TTScc 当前状态
 
-更新日期：2026-06-28
+更新日期：2026-06-29
 
 ## 工作区
 
@@ -25,8 +25,9 @@
 - 生成页进度区只显示阶段和进度；已生成音频列表下方显示合成状态，区分未合成音频和已合成音频。
 - 已有项目若包含已生成分段音频或最终合成音频，从项目列表打开后直接进入生成页；未生成音频的项目仍进入分段编辑页。
 - 生成页先生成分段音频，完成后进入音频审核列表；列表不显示文件路径，支持全选/取消全选可合成音频，每条可用多行文本框编辑草稿、试听、重新生成，并通过 Popover 动作按钮向下新增空白草稿行、删除、导出单条，可勾选参与合成。
+- 已生成音频列表在每条文本输入框右侧显示轻量波形图；无音频时显示灰色占位，播放时显示进度，点击波形位置可从对应进度开始播放。波形由音频文件解析为归一化峰值并随项目快照缓存，音频文件修改时间变化或重新生成时会重新解析。
 - 已生成条目的文本草稿不会立即写回项目；向下新增的空白草稿行也不写入项目，只有草稿有内容并触发生成时才会写入项目。单条重新生成确认后会写回并替换该条音频，重新生成单条或全部前会二次确认。
-- 单条试听会停止上一条正在播放的音频，避免多次点击导致重叠播放。
+- 单条试听会停止上一条正在播放的音频，避免多次点击导致重叠播放；已生成音频列表的原播放按钮支持播放/暂停切换，播放结束后会恢复为播放状态。
 - 合成由用户手动触发，默认使用当前勾选且已生成的音频；支持导出单条、所选、全部和最终合成音频。
 - 生成页当前音色使用可点击卡片打开音色库；当前音色可用固定按钮试听，并通过 Popover 动作按钮选择或清除音色，清除选择不删除音色库预设。
 - 音色库支持新建、选择、编辑、删除和试听；音频文件复制到应用托管目录。
@@ -39,6 +40,7 @@
 - `TaskStore` 是根状态和动作入口，连接 UI、持久化、拆分和生成。
 - `ProjectLibraryStore` 保存项目快照，供“已有项目”列表恢复；当前不再维护独立 `recent-task.json`。
 - `VoicePresetStore` 保存音色元数据，并管理 `Application Support/TTScc/voices` 下的音频文件。
+- `AudioWaveformAnalyzer` 读取本地音频文件并下采样为轻量峰值数组，用于已生成音频列表的波形预览缓存。
 - `BackendSettingsStore` 保存本机 IndexTTS 目录和模型目录配置；当前只支持本地进程模式，不支持 HTTP 后端。
 - `PythonJobRunner` 创建任务工作目录、写 `payload.json`/`concat-payload.json`、启动后端脚本并解析事件。
 - `backend/ttscc_backend.py` 支持 `generate_segments` 与 `concat_audio` 两种 operation；旧 `full_job` 仍保留兼容。
@@ -49,6 +51,7 @@
 - 分段逻辑：`Sources/TTScc/Services/TextSplitter.swift`、`Sources/TTScc/Views/SegmentEditorView.swift`
 - 生成流程：`Sources/TTScc/Views/GenerateView.swift`、`Sources/TTScc/Views/GenerationProgressView.swift`、`Sources/TTScc/Services/PythonJobRunner.swift`
 - 生成音频状态：`Sources/TTScc/Models/GeneratedAudio.swift`、`Sources/TTScc/Stores/TaskStore.swift`
+- 音频波形：`Sources/TTScc/Support/AudioWaveformAnalyzer.swift`、`Sources/TTScc/Views/GenerateView.swift`
 - 音频试听：`Sources/TTScc/Support/AudioPlaybackController.swift`
 - 后端设置：`Sources/TTScc/Models/BackendSettings.swift`、`Sources/TTScc/Services/BackendSettingsStore.swift`、`Sources/TTScc/Views/ContentView.swift`
 - 音色库：`Sources/TTScc/Models/VoicePreset.swift`、`Sources/TTScc/Services/VoicePresetStore.swift`、`Sources/TTScc/Views/VoiceLibrarySheet.swift`
@@ -67,6 +70,7 @@
 - 拆分：`Tests/TTSccTests/TextSplitterTests.swift`
 - Python runner：`Tests/TTSccTests/PythonJobRunnerTests.swift`
 - 音频审核、合成选择和项目音频清理：`Tests/TTSccTests/TaskStoreTests.swift`
+- 音频波形解析和缓存持久化：`Tests/TTSccTests/AudioWaveformAnalyzerTests.swift`、`Tests/TTSccTests/ProjectLibraryStoreTests.swift`
 - 音频试听互斥播放：`Tests/TTSccTests/AudioPlaybackControllerTests.swift`
 - 后端脚本：`BackendTests/test_ttscc_backend.py`
 

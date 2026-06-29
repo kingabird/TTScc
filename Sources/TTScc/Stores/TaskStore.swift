@@ -432,6 +432,7 @@ public final class TaskStore {
         if text != oldText {
             generatedAudios[audioIndex].status = .pending
             generatedAudios[audioIndex].errorMessage = nil
+            clearWaveformCache(at: audioIndex)
             finalOutputPath = nil
             if phase == .completed {
                 phase = .awaitingConcat
@@ -561,6 +562,7 @@ public final class TaskStore {
         generatedAudios[refreshedAudioIndex].audioPath = nil
         generatedAudios[refreshedAudioIndex].status = .running
         generatedAudios[refreshedAudioIndex].errorMessage = nil
+        clearWaveformCache(at: refreshedAudioIndex)
         finalOutputPath = nil
         saveCurrentProject()
 
@@ -610,6 +612,26 @@ public final class TaskStore {
                 to: directoryURL.appendingPathComponent(fileName)
             )
         }
+    }
+
+    public func refreshGeneratedAudioWaveform(_ audioID: GeneratedAudio.ID, targetSampleCount: Int = 60) throws {
+        guard let index = generatedAudios.firstIndex(where: { $0.id == audioID }) else { return }
+        guard generatedAudios[index].status == .completed,
+              let audioPath = generatedAudios[index].audioPath else { return }
+
+        let audioURL = URL(fileURLWithPath: audioPath)
+        let modifiedAt = try audioFileModifiedAt(audioURL)
+        if generatedAudios[index].waveformSourceModifiedAt == modifiedAt,
+           !generatedAudios[index].waveformPeaks.isEmpty {
+            return
+        }
+
+        generatedAudios[index].waveformPeaks = try AudioWaveformAnalyzer().peaks(
+            for: audioURL,
+            targetSampleCount: targetSampleCount
+        )
+        generatedAudios[index].waveformSourceModifiedAt = modifiedAt
+        saveCurrentProject()
     }
 
     public func exportFinalAudio(to destinationURL: URL) throws {
@@ -841,6 +863,7 @@ public final class TaskStore {
         generatedAudios[index].status = .completed
         generatedAudios[index].audioPath = audioPath
         generatedAudios[index].errorMessage = nil
+        clearWaveformCache(at: index)
         if activeRegenerationAudioID == nil, generatedAudios.indices.contains(index + 1) {
             generatedAudios[index + 1].status = .running
         }
@@ -882,6 +905,20 @@ public final class TaskStore {
         totalSegments = generatedAudios.count
         currentSegmentPreview = ""
         currentSegmentIndex = nil
+    }
+
+    private func clearWaveformCache(at index: Int) {
+        guard generatedAudios.indices.contains(index) else { return }
+        generatedAudios[index].waveformPeaks = []
+        generatedAudios[index].waveformSourceModifiedAt = nil
+    }
+
+    private func audioFileModifiedAt(_ audioURL: URL) throws -> Date {
+        let attributes = try FileManager.default.attributesOfItem(atPath: audioURL.path)
+        guard let modifiedAt = attributes[.modificationDate] as? Date else {
+            return Date.distantPast
+        }
+        return Date(timeIntervalSince1970: floor(modifiedAt.timeIntervalSince1970))
     }
 
     private func defaultGenerationSettings() -> GenerationSettings {

@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import TTScc
 
@@ -662,6 +663,43 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.generatedAudios.map(\.isSelected), [false, false, false, false])
     }
 
+    func testRefreshingGeneratedAudioWaveformStoresPeaksAndSourceTimestamp() throws {
+        let audioURL = try temporaryWaveFile(named: "segment.wav")
+        let store = makeStore(runner: FakePythonJobRunner())
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: UUID(), ordinal: 1, text: "第一段。", audioPath: audioURL.path, isSelected: true, status: .completed)
+        ]
+
+        try store.refreshGeneratedAudioWaveform(store.generatedAudios[0].id, targetSampleCount: 8)
+
+        XCTAssertEqual(store.generatedAudios[0].waveformPeaks.count, 8)
+        XCTAssertNotNil(store.generatedAudios[0].waveformSourceModifiedAt)
+    }
+
+    func testRegeneratingGeneratedAudioClearsPreviousWaveformCache() {
+        let segmentID = UUID()
+        let store = makeStore(runner: FakePythonJobRunner())
+        store.segments = [Segment(id: segmentID, text: "第一段。")]
+        store.generatedAudios = [
+            GeneratedAudio(
+                segmentID: segmentID,
+                ordinal: 1,
+                text: "第一段。",
+                audioPath: "/tmp/old.wav",
+                isSelected: true,
+                status: .completed,
+                waveformPeaks: [0.1, 0.2],
+                waveformSourceModifiedAt: Date(timeIntervalSince1970: 100)
+            )
+        ]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+
+        store.regenerateGeneratedAudio(store.generatedAudios[0].id)
+
+        XCTAssertTrue(store.generatedAudios[0].waveformPeaks.isEmpty)
+        XCTAssertNil(store.generatedAudios[0].waveformSourceModifiedAt)
+    }
+
     func testRegeneratingGeneratedAudioWithReplacementTextCommitsTextBeforeStarting() {
         let segmentID = UUID()
         let runner = FakePythonJobRunner()
@@ -837,6 +875,31 @@ final class TaskStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent(fileName)
         try Data("audio".utf8).write(to: url)
+        return url
+    }
+
+    private func temporaryWaveFile(named fileName: String) throws -> URL {
+        let directory = temporaryDirectory()
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(fileName)
+        let format = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: 44_100,
+            channels: 1,
+            interleaved: false
+        )!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let values: [Float] = [0, 0.2, 0.4, 0.8, -0.8, -0.4, -0.2, 0]
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(values.count))!
+        buffer.frameLength = AVAudioFrameCount(values.count)
+        let channel = buffer.floatChannelData![0]
+        for (index, value) in values.enumerated() {
+            channel[index] = value
+        }
+        try file.write(from: buffer)
         return url
     }
 
