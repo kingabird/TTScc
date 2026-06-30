@@ -736,7 +736,7 @@ public final class TaskStore {
     private func makeSnapshot() -> ProjectSnapshot {
         ProjectSnapshot(
             sourceText: sourceText,
-            segments: segments,
+            segments: segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
             splitSettings: splitSettings,
             generationSettings: generationSettings,
             selectedStep: selectedStep,

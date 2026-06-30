@@ -18,26 +18,6 @@ struct ImportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("导入文本")
-                        .font(.title2.weight(.semibold))
-                    Text("拖拽或打开文本文件，也可以直接在下方粘贴编辑。")
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    store.startNewProject()
-                } label: {
-                    Label("新建项目", systemImage: "plus")
-                }
-                Button {
-                    openTextFile()
-                } label: {
-                    Label("打开文本", systemImage: "doc")
-                }
-            }
-
             FileDropZone(
                 hasText: !store.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 isTargeted: isDropTargeted,

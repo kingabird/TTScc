@@ -6,6 +6,7 @@ protocol PlayableAudio: AnyObject {
     var currentTime: TimeInterval { get set }
     func playAudio()
     func pauseAudio()
+    func resumeAudio()
     func stopAudio()
 }
 
@@ -49,15 +50,8 @@ final class AudioPlaybackController {
 
     @discardableResult
     func toggle(_ audio: PlayableAudio, id: AnyHashable) -> Bool {
-        if currentID == id, let currentAudio {
-            if isCurrentAudioPlaying {
-                currentAudio.pauseAudio()
-                isCurrentAudioPlaying = false
-            } else {
-                currentAudio.playAudio()
-                isCurrentAudioPlaying = true
-            }
-            return isCurrentAudioPlaying
+        if let isPlaying = toggleCurrent(id: id) {
+            return isPlaying
         }
 
         currentAudio?.stopAudio()
@@ -66,6 +60,13 @@ final class AudioPlaybackController {
         audio.playAudio()
         isCurrentAudioPlaying = true
         return true
+    }
+
+    @discardableResult
+    func toggleCurrent(id: AnyHashable) -> Bool? {
+        refreshPlaybackState()
+        guard currentID == id, let currentAudio else { return nil }
+        return toggleLoadedAudio(currentAudio)
     }
 
     func isPlaying(_ audio: PlayableAudio) -> Bool {
@@ -102,5 +103,16 @@ final class AudioPlaybackController {
         currentAudio = nil
         currentID = nil
         isCurrentAudioPlaying = false
+    }
+
+    private func toggleLoadedAudio(_ audio: PlayableAudio) -> Bool {
+        if isCurrentAudioPlaying {
+            audio.pauseAudio()
+            isCurrentAudioPlaying = false
+        } else {
+            audio.resumeAudio()
+            isCurrentAudioPlaying = true
+        }
+        return isCurrentAudioPlaying
     }
 }

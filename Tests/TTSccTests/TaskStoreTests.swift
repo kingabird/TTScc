@@ -41,6 +41,29 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(projects[0].snapshot.sourceText, "项目第一行\n第二行")
     }
 
+    func testSavingCurrentProjectDoesNotPersistEmptyManualSegmentsUntilTheyHaveText() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            projectLibraryStore: projectLibraryStore
+        )
+        store.sourceText = "原始文本"
+        store.segments = [Segment(text: "已有分段")]
+
+        store.addSegment(after: nil)
+
+        var projects = try projectLibraryStore.loadProjects()
+        XCTAssertEqual(projects.count, 1)
+        XCTAssertEqual(store.segments.map(\.text), ["已有分段", ""])
+        XCTAssertEqual(projects[0].snapshot.segments.map(\.text), ["已有分段"])
+
+        let emptySegmentID = try XCTUnwrap(store.segments.last?.id)
+        store.updateSegment(emptySegmentID, text: "新增内容")
+
+        projects = try projectLibraryStore.loadProjects()
+        XCTAssertEqual(projects[0].snapshot.segments.map(\.text), ["已有分段", "新增内容"])
+    }
+
     func testEmptyNewProjectDoesNotAppearInProjectLibrary() throws {
         let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
         let store = makeStore(

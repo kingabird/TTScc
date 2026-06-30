@@ -24,8 +24,9 @@ final class AudioPlaybackControllerTests: XCTestCase {
         controller.toggle(audio)
         controller.toggle(audio)
 
-        XCTAssertEqual(audio.playCount, 2)
+        XCTAssertEqual(audio.playCount, 1)
         XCTAssertEqual(audio.pauseCount, 1)
+        XCTAssertEqual(audio.resumeCount, 1)
         XCTAssertEqual(audio.stopCount, 0)
         XCTAssertTrue(controller.isPlaying(audio))
     }
@@ -59,6 +60,41 @@ final class AudioPlaybackControllerTests: XCTestCase {
         XCTAssertEqual(first.pauseCount, 1)
         XCTAssertEqual(replacement.playCount, 0)
         XCTAssertFalse(controller.isPlaying(id: audioID))
+    }
+
+    func testTogglingPausedIdentifierResumesExistingAudioWithoutStartingReplacement() {
+        let controller = AudioPlaybackController()
+        let first = SpyPlayableAudio()
+        let pausedReplacement = SpyPlayableAudio()
+        let resumedReplacement = SpyPlayableAudio()
+        let audioID = UUID()
+
+        controller.toggle(first, id: audioID)
+        controller.toggle(pausedReplacement, id: audioID)
+        controller.toggle(resumedReplacement, id: audioID)
+
+        XCTAssertEqual(first.playCount, 1)
+        XCTAssertEqual(first.pauseCount, 1)
+        XCTAssertEqual(first.resumeCount, 1)
+        XCTAssertEqual(pausedReplacement.playCount, 0)
+        XCTAssertEqual(resumedReplacement.playCount, 0)
+        XCTAssertTrue(controller.isPlaying(id: audioID))
+    }
+
+    func testTogglingCurrentIdentifierDoesNotRequireReplacementAudio() {
+        let controller = AudioPlaybackController()
+        let audio = SpyPlayableAudio()
+        let audioID = UUID()
+
+        controller.toggle(audio, id: audioID)
+        let paused = controller.toggleCurrent(id: audioID)
+        let resumed = controller.toggleCurrent(id: audioID)
+
+        XCTAssertEqual(paused, false)
+        XCTAssertEqual(resumed, true)
+        XCTAssertEqual(audio.playCount, 1)
+        XCTAssertEqual(audio.pauseCount, 1)
+        XCTAssertEqual(audio.resumeCount, 1)
     }
 
     func testRefreshingPlaybackStateClearsFinishedAudio() {
@@ -100,6 +136,7 @@ private final class SpyPlayableAudio: PlayableAudio {
     var currentTime: TimeInterval = 0
     private(set) var playCount = 0
     private(set) var pauseCount = 0
+    private(set) var resumeCount = 0
     private(set) var stopCount = 0
 
     func playAudio() {
@@ -110,6 +147,11 @@ private final class SpyPlayableAudio: PlayableAudio {
     func pauseAudio() {
         isAudioPlaying = false
         pauseCount += 1
+    }
+
+    func resumeAudio() {
+        isAudioPlaying = true
+        resumeCount += 1
     }
 
     func stopAudio() {

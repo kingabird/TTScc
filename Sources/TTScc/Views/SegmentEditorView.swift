@@ -18,11 +18,6 @@ struct SegmentEditorView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button {
-                    store.addSegment(after: nil)
-                } label: {
-                    Label("新增分段", systemImage: "plus")
-                }
             }
 
             if store.segments.isEmpty {

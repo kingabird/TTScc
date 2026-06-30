@@ -30,6 +30,10 @@ extension NSSound: PlayableAudio {
         pause()
     }
 
+    func resumeAudio() {
+        resume()
+    }
+
     func stopAudio() {
         stop()
     }
@@ -715,6 +719,13 @@ private struct GeneratedAudioReviewView: View {
     }
 
     private func togglePlayback(_ audio: GeneratedAudio) {
+        if let isPlaying = playbackController.toggleCurrent(id: audio.id) {
+            activePlaybackAudioID = audio.id
+            playingAudioID = isPlaying ? audio.id : nil
+            playbackProgress = playbackController.progress(id: audio.id)
+            return
+        }
+
         guard audio.status == .completed, let audioPath = audio.audioPath else { return }
         guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
         let isPlaying = playbackController.toggle(sound, id: audio.id)

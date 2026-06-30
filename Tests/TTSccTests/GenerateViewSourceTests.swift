@@ -174,6 +174,29 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testGeneratedAudioPlaybackReusesCurrentAudioBeforeCreatingSound() throws {
+        let source = try generateViewSource()
+        guard let toggleRange = source.range(of: "private func togglePlayback") else {
+            return XCTFail("GenerateView should keep generated audio playback in a local toggle helper.")
+        }
+        let suffix = String(source[toggleRange.lowerBound...])
+        let end = suffix.range(of: "private func playFromWaveform")?.lowerBound ?? suffix.endIndex
+        let toggleSource = String(suffix[..<end])
+
+        guard let reuseRange = toggleSource.range(of: "playbackController.toggleCurrent(id: audio.id)") else {
+            return XCTFail("Generated audio playback should try reusing the current audio instance first.")
+        }
+        guard let creationRange = toggleSource.range(of: "NSSound(contentsOfFile: audioPath, byReference: true)") else {
+            return XCTFail("Generated audio playback should still create NSSound when no current instance exists.")
+        }
+
+        XCTAssertLessThan(
+            reuseRange.lowerBound,
+            creationRange.lowerBound,
+            "Generated audio playback should avoid constructing a replacement NSSound when the current audio ID can be toggled."
+        )
+    }
+
     func testGeneratedAudioWaveformUsesGrayProgressWithoutPlayheadLine() throws {
         let source = try audioWaveformViewSource()
 
