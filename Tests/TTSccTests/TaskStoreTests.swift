@@ -76,6 +76,43 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertTrue(try projectLibraryStore.loadProjects().isEmpty)
     }
 
+    func testCurrentProjectContentReflectsPersistableProjectContent() throws {
+        let store = makeStore(runner: FakePythonJobRunner())
+
+        XCTAssertFalse(store.hasCurrentProjectContent)
+
+        store.sourceText = "新项目文本"
+
+        XCTAssertTrue(store.hasCurrentProjectContent)
+    }
+
+    func testCreatingProjectFromImportedTextSplitsAndPersists() throws {
+        let projectLibraryStore = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(
+            runner: FakePythonJobRunner(),
+            projectLibraryStore: projectLibraryStore
+        )
+        let previousProjectID = store.currentProjectID
+        var splitSettings = SplitSettings()
+        splitSettings.minCharacters = 1
+        splitSettings.maxCharacters = 5
+
+        store.createProjectFromImportedText("第一段。第二段。", splitSettings: splitSettings)
+
+        XCTAssertNotEqual(store.currentProjectID, previousProjectID)
+        XCTAssertEqual(store.sourceText, "第一段。第二段。")
+        XCTAssertEqual(store.splitSettings, splitSettings)
+        XCTAssertEqual(store.selectedStep, .edit)
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertFalse(store.segments.isEmpty)
+
+        let projects = try projectLibraryStore.loadProjects()
+        XCTAssertEqual(projects.count, 1)
+        XCTAssertEqual(projects[0].id, store.currentProjectID)
+        XCTAssertEqual(projects[0].snapshot.sourceText, "第一段。第二段。")
+        XCTAssertEqual(projects[0].snapshot.selectedStep, .edit)
+    }
+
     func testNewProjectKeepsDefaultGenerationParametersWhenBackendChanges() throws {
         let backendSettingsStore = BackendSettingsStore(fileURL: temporaryBackendSettingsURL())
         try backendSettingsStore.save(BackendSettings(

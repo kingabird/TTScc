@@ -1,10 +1,262 @@
+import AppKit
 import SwiftUI
 
 struct ContentView: View {
     @Bindable var store: TaskStore
+    @Bindable var navigation: AppNavigationStore
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("lastOpenedProjectID") private var lastOpenedProjectID = ""
     @State private var selectedSection: SidebarSection = .importText
-    @State private var existingProjectsMode: ExistingProjectsMode = .list
+    @State private var rootContentMode: RootContentMode = .launcher
     @State private var didPrepareInitialSession = false
+    @State private var pendingCommandOpenProject: SavedProject?
+
+    var body: some View {
+        Group {
+            switch rootContentMode {
+            case .launcher:
+                launcherView
+            case .workspace:
+                workspaceView
+            }
+        }
+        .onAppear {
+            guard !didPrepareInitialSession else {
+                store.refreshSavedProjects()
+                return
+            }
+
+            didPrepareInitialSession = true
+            selectedSection = .importText
+            rootContentMode = .launcher
+            store.refreshSavedProjects()
+            if openLastProjectIfAvailable() {
+                return
+            }
+            selectedSection = .backendSettings
+            if store.selectedStep == .generate && !hasGeneratableSegments {
+                store.selectedStep = .edit
+            }
+        }
+        .onChange(of: selectedSection) { _, section in
+            if section == .existingProjects {
+                store.refreshSavedProjects()
+            }
+        }
+        .onChange(of: navigation.requestCounter) {
+            handleNavigationRequest()
+        }
+        .onChange(of: hasGeneratableSegments) { _, canGenerate in
+            if !canGenerate && store.selectedStep == .generate {
+                store.selectedStep = .edit
+            }
+        }
+        .confirmationDialog(
+            "关闭当前项目？",
+            isPresented: Binding(
+                get: { pendingCommandOpenProject != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingCommandOpenProject = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("关闭并打开", role: .destructive) {
+                if let project = pendingCommandOpenProject {
+                    openProjectInWorkspace(project)
+                }
+                pendingCommandOpenProject = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingCommandOpenProject = nil
+            }
+        } message: {
+            Text(commandCloseProjectMessage)
+        }
+    }
+
+    private var launcherView: some View {
+        LauncherContentView(store: store, selectedSection: $selectedSection) {
+            rememberLastOpenedProject()
+            rootContentMode = .workspace
+        }
+    }
+
+    private var workspaceView: some View {
+        ProjectWorkflowView(
+            store: store,
+            showsSegmentBackButton: false,
+            showsProjectHeader: true
+        )
+    }
+
+    private var hasGeneratableSegments: Bool {
+        store.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private var commandCloseProjectMessage: String {
+        if store.phase == .generatingSegments || store.phase == .concatenating {
+            return "会取消当前正在运行的生成任务，然后打开所选项目。"
+        }
+        return "当前项目会保持已保存状态，然后打开所选项目。"
+    }
+
+    private func handleNavigationRequest() {
+        guard let request = navigation.request else { return }
+
+        switch request {
+        case .newProject:
+            presentLauncher(.newProject)
+        case .openProjects:
+            presentLauncher(.openProjects)
+        case let .openProject(projectID):
+            store.refreshSavedProjects()
+            guard let project = store.savedProjects.first(where: { $0.id == projectID }) else {
+                presentLauncher(.openProjects)
+                return
+            }
+            if store.hasCurrentProjectContent && project.id != store.currentProjectID {
+                pendingCommandOpenProject = project
+            } else {
+                openProjectInWorkspace(project)
+            }
+        case .backendSettings:
+            presentLauncher(.backendSettings)
+        case .projectOpenedFromLauncher:
+            rememberLastOpenedProject()
+            rootContentMode = .workspace
+        }
+    }
+
+    private func presentLauncher(_ entry: LauncherEntry) {
+        switch entry {
+        case .newProject:
+            selectedSection = .importText
+        case .openProjects:
+            store.refreshSavedProjects()
+            selectedSection = .existingProjects
+        case .backendSettings:
+            selectedSection = .backendSettings
+        }
+
+        if rootContentMode == .workspace {
+            openWindow(id: AppWindowID.launcher)
+            return
+        }
+
+        rootContentMode = .launcher
+    }
+
+    private func openProjectInWorkspace(_ project: SavedProject) {
+        do {
+            try store.openProject(project.id)
+            rememberLastOpenedProject()
+            rootContentMode = .workspace
+        } catch {
+            rootContentMode = .launcher
+            selectedSection = .existingProjects
+        }
+    }
+
+    @discardableResult
+    private func openLastProjectIfAvailable() -> Bool {
+        guard !store.savedProjects.isEmpty else { return false }
+
+        let rememberedProjectID = UUID(uuidString: lastOpenedProjectID)
+        let project = rememberedProjectID
+            .flatMap { id in store.savedProjects.first { $0.id == id } }
+            ?? store.savedProjects.first
+
+        guard let project else { return false }
+        openProjectInWorkspace(project)
+        return true
+    }
+
+    private func rememberLastOpenedProject() {
+        lastOpenedProjectID = store.currentProjectID.uuidString
+    }
+}
+
+struct LauncherWindowView: View {
+    @Bindable var store: TaskStore
+    @Bindable var navigation: AppNavigationStore
+    @State private var closeWindow: (() -> Void)?
+    @State private var selectedSection: SidebarSection = .importText
+
+    var body: some View {
+        LauncherContentView(store: store, selectedSection: $selectedSection) {
+            navigation.didOpenProjectFromLauncher()
+            closeWindow?()
+        }
+        .background(
+            WindowAccessor { window in
+                closeWindow = { [weak window] in
+                    window?.close()
+                }
+            }
+        )
+        .onAppear {
+            applyNavigationRequest()
+        }
+        .onChange(of: navigation.requestCounter) {
+            applyNavigationRequest()
+        }
+    }
+
+    private func applyNavigationRequest() {
+        guard let request = navigation.request else { return }
+
+        switch request {
+        case .newProject:
+            selectedSection = .importText
+        case .openProjects:
+            store.refreshSavedProjects()
+            selectedSection = .existingProjects
+        case .backendSettings:
+            selectedSection = .backendSettings
+        case .openProject, .projectOpenedFromLauncher:
+            break
+        }
+    }
+}
+
+private struct WindowAccessor: NSViewRepresentable {
+    var onWindowChange: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> AccessorView {
+        let view = AccessorView()
+        view.onWindowChange = onWindowChange
+        return view
+    }
+
+    func updateNSView(_ nsView: AccessorView, context: Context) {
+        nsView.onWindowChange = onWindowChange
+        nsView.notifyWindowChange()
+    }
+
+    final class AccessorView: NSView {
+        var onWindowChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            notifyWindowChange()
+        }
+
+        func notifyWindowChange() {
+            let currentWindow = window
+            DispatchQueue.main.async { [weak self] in
+                self?.onWindowChange?(currentWindow)
+            }
+        }
+    }
+}
+
+private struct LauncherContentView: View {
+    @Bindable var store: TaskStore
+    @Binding var selectedSection: SidebarSection
+    var didOpenProject: () -> Void
 
     var body: some View {
         NavigationSplitView {
@@ -20,92 +272,27 @@ struct ContentView: View {
             Group {
                 switch selectedSection {
                 case .importText:
-                    ProjectWorkflowView(store: store, showsSegmentBackButton: true)
+                    ImportDraftView(store: store, didCreateProject: didOpenProject)
                 case .existingProjects:
-                    switch existingProjectsMode {
-                    case .list:
-                        ExistingProjectsView(store: store) {
-                            existingProjectsMode = .editing
-                        }
-                    case .editing:
-                        ProjectWorkflowView(
-                            store: store,
-                            showsSegmentBackButton: false,
-                            returnToProjectList: {
-                                existingProjectsMode = .list
-                                store.refreshSavedProjects()
-                            }
-                        )
-                    }
+                    ExistingProjectsView(store: store, didOpenProject: didOpenProject)
                 case .backendSettings:
                     BackendSettingsView(store: store)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onAppear {
-            guard !didPrepareInitialSession else {
-                store.refreshSavedProjects()
-                return
-            }
-
-            didPrepareInitialSession = true
-            selectedSection = .importText
-            existingProjectsMode = .list
-            store.startNewProject()
-            store.refreshSavedProjects()
-            if store.selectedStep == .generate && !hasGeneratableSegments {
-                store.selectedStep = .edit
-            }
-        }
-        .onChange(of: selectedSection) { _, section in
-            switch section {
-            case .importText:
-                existingProjectsMode = .list
-                store.startNewProject()
-            case .existingProjects:
-                existingProjectsMode = .list
-                store.refreshSavedProjects()
-            case .backendSettings:
-                existingProjectsMode = .list
-            }
-        }
-        .onChange(of: hasGeneratableSegments) { _, canGenerate in
-            if !canGenerate && store.selectedStep == .generate {
-                store.selectedStep = .edit
-            }
-        }
-    }
-
-    private var hasGeneratableSegments: Bool {
-        store.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 
 private struct ProjectWorkflowView: View {
     @Bindable var store: TaskStore
     let showsSegmentBackButton: Bool
-    var returnToProjectList: (() -> Void)?
+    let showsProjectHeader: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            if let returnToProjectList {
-                HStack(spacing: 12) {
-                    Button(action: returnToProjectList) {
-                        Label("项目列表", systemImage: "chevron.left")
-                    }
-
-                    Divider()
-                        .frame(height: 18)
-
-                    Text("编辑已有项目")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+            if showsProjectHeader {
+                ProjectWorkspaceHeader(store: store)
 
                 Divider()
             }
@@ -125,15 +312,197 @@ private struct ProjectWorkflowView: View {
     }
 }
 
-private enum SidebarSection: String, CaseIterable {
-    case importText
-    case existingProjects
+private struct ProjectWorkspaceHeader: View {
+    @Bindable var store: TaskStore
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(projectTitle)
+                .font(.title2.weight(.semibold))
+                .lineLimit(1)
+
+            Text("·")
+                .foregroundStyle(.tertiary)
+
+            Text(statusText)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(statusColor)
+
+            Spacer()
+
+            if store.selectedStep == .generate {
+                if hasGeneratedOutput {
+                    Button {
+                        store.selectedStep = .edit
+                        store.saveCurrentProject()
+                    } label: {
+                        Label("编辑分段", systemImage: "text.badge.plus")
+                    }
+                    .buttonStyle(.borderless)
+                }
+
+                WorkspaceExportButton(store: store)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 14)
+    }
+
+    private var hasGeneratedOutput: Bool {
+        !store.generatedAudios.isEmpty || store.finalOutputPath != nil
+    }
+
+    private var projectTitle: String {
+        let sourceCandidates = [
+            store.sourceText.split(whereSeparator: \.isNewline).first.map(String.init),
+            store.segments.first?.text
+        ]
+        return sourceCandidates
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "未命名项目"
+    }
+
+    private var statusText: String {
+        switch store.phase {
+        case .idle:
+            store.selectedStep == .generate ? "待生成" : "编辑分段"
+        case .splitting:
+            "拆分中"
+        case .generatingSegments:
+            "生成中"
+        case .awaitingConcat:
+            "待合成"
+        case .concatenating:
+            "合成中"
+        case .completed:
+            "已完成"
+        case .failed:
+            "失败"
+        case .cancelled:
+            "已取消"
+        }
+    }
+
+    private var statusColor: Color {
+        switch store.phase {
+        case .completed:
+            .green
+        case .failed:
+            .red
+        case .cancelled:
+            .orange
+        case .generatingSegments, .awaitingConcat, .concatenating:
+            .accentColor
+        case .idle, .splitting:
+            .secondary
+        }
+    }
+}
+
+private struct WorkspaceExportButton: View {
+    @Bindable var store: TaskStore
+    @State private var isPresented = false
+
+    private var selectedGeneratedAudioCount: Int {
+        store.generatedAudios.filter {
+            $0.isSelected && $0.status == .completed && $0.audioPath != nil
+        }.count
+    }
+
+    private var hasCompletedAudio: Bool {
+        store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
+    }
+
+    var body: some View {
+        Button {
+            isPresented.toggle()
+        } label: {
+            Label("导出", systemImage: "square.and.arrow.up")
+        }
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                WorkspaceExportRow(
+                    title: "导出合成",
+                    systemImage: "waveform.path.badge.plus",
+                    isDisabled: store.finalOutputPath == nil
+                ) {
+                    isPresented = false
+                    AudioExportActions.exportFinalAudio(from: store) { message in
+                        store.errorMessage = message
+                    }
+                }
+
+                WorkspaceExportRow(
+                    title: "导出所选",
+                    systemImage: "checklist.checked",
+                    isDisabled: selectedGeneratedAudioCount == 0
+                ) {
+                    isPresented = false
+                    AudioExportActions.exportGeneratedAudios(from: store, includeAll: false) { message in
+                        store.errorMessage = message
+                    }
+                }
+
+                WorkspaceExportRow(
+                    title: "导出全部",
+                    systemImage: "tray.and.arrow.up",
+                    isDisabled: !hasCompletedAudio
+                ) {
+                    isPresented = false
+                    AudioExportActions.exportGeneratedAudios(from: store, includeAll: true) { message in
+                        store.errorMessage = message
+                    }
+                }
+            }
+            .padding(8)
+            .frame(width: 180, alignment: .leading)
+        }
+    }
+}
+
+private struct WorkspaceExportRow: View {
+    let title: String
+    let systemImage: String
+    let isDisabled: Bool
+    var action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button {
+            action()
+        } label: {
+            Label(title, systemImage: systemImage)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.borderless)
+        .disabled(isDisabled)
+        .foregroundStyle(isDisabled ? .tertiary : .primary)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(isHovered && !isDisabled ? Color.accentColor.opacity(0.12) : Color.clear)
+        )
+        .onHover { isHovered = $0 }
+    }
+}
+
+private enum RootContentMode {
+    case launcher
+    case workspace
+}
+
+private enum LauncherEntry {
+    case newProject
+    case openProjects
     case backendSettings
 }
 
-private enum ExistingProjectsMode {
-    case list
-    case editing
+enum SidebarSection: String, CaseIterable {
+    case importText
+    case existingProjects
+    case backendSettings
 }
 
 private extension SidebarSection {
@@ -328,6 +697,7 @@ struct ExistingProjectsView: View {
     var didOpenProject: () -> Void
     @State private var errorMessage: String?
     @State private var pendingDeleteProject: SavedProject?
+    @State private var pendingOpenProject: SavedProject?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -412,9 +782,41 @@ struct ExistingProjectsView: View {
         } message: {
             Text("会删除项目记录，以及该项目托管的分段音频和合成音频。已导出的文件不受影响。")
         }
+        .confirmationDialog(
+            "关闭当前项目？",
+            isPresented: Binding(
+                get: { pendingOpenProject != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingOpenProject = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("关闭并打开", role: .destructive) {
+                if let project = pendingOpenProject {
+                    openConfirmed(project)
+                }
+                pendingOpenProject = nil
+            }
+            Button("取消", role: .cancel) {
+                pendingOpenProject = nil
+            }
+        } message: {
+            Text(closeProjectMessage)
+        }
     }
 
     private func open(_ project: SavedProject) {
+        if store.hasCurrentProjectContent && project.id != store.currentProjectID {
+            pendingOpenProject = project
+            return
+        }
+        openConfirmed(project)
+    }
+
+    private func openConfirmed(_ project: SavedProject) {
         do {
             try store.openProject(project.id)
             errorMessage = nil
@@ -431,6 +833,13 @@ struct ExistingProjectsView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private var closeProjectMessage: String {
+        if store.phase == .generatingSegments || store.phase == .concatenating {
+            return "会取消当前正在运行的生成任务，然后打开所选项目。"
+        }
+        return "当前项目会保持已保存状态，然后打开所选项目。"
     }
 }
 

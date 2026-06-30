@@ -41,6 +41,19 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testGenerateViewDoesNotRenderWorkspacePageActions() throws {
+        let source = try generateViewSource()
+
+        XCTAssertFalse(
+            source.contains("pageActions"),
+            "Edit segment and top-level export actions belong in the workspace title header, not inside GenerateView content."
+        )
+        XCTAssertFalse(
+            source.contains("Label(\"编辑分段\", systemImage: \"text.badge.plus\")"),
+            "GenerateView should not keep a second edit-segment button after the action moves to the workspace header."
+        )
+    }
+
     func testActionPopoverTriggerStaysClickableWhenAllItemsAreDisabled() throws {
         let source = try generateViewSource()
 

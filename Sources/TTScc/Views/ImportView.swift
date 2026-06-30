@@ -4,34 +4,110 @@ import UniformTypeIdentifiers
 
 struct ImportView: View {
     @Bindable var store: TaskStore
+
+    var body: some View {
+        ImportForm(
+            sourceText: $store.sourceText,
+            splitSettings: $store.splitSettings,
+            phaseErrorMessage: phaseErrorMessage,
+            nextAction: {
+                store.splitSourceText()
+            },
+            changeAction: {
+                store.saveCurrentProject()
+            }
+        )
+    }
+
+    private var phaseErrorMessage: String? {
+        guard store.phase == .failed, store.selectedStep == .import else { return nil }
+        return store.errorMessage
+    }
+}
+
+struct ImportDraftView: View {
+    @Bindable var store: TaskStore
+    var didCreateProject: () -> Void
+    @State private var draftSourceText = ""
+    @State private var draftSplitSettings = SplitSettings()
+    @State private var showsCloseProjectConfirmation = false
+
+    var body: some View {
+        ImportForm(
+            sourceText: $draftSourceText,
+            splitSettings: $draftSplitSettings,
+            phaseErrorMessage: nil,
+            nextAction: {
+                if store.hasCurrentProjectContent {
+                    showsCloseProjectConfirmation = true
+                } else {
+                    createProject()
+                }
+            },
+            changeAction: {}
+        )
+        .confirmationDialog(
+            "关闭当前项目？",
+            isPresented: $showsCloseProjectConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("关闭并新建", role: .destructive) {
+                createProject()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(closeProjectMessage)
+        }
+    }
+
+    private var closeProjectMessage: String {
+        if store.phase == .generatingSegments || store.phase == .concatenating {
+            return "会取消当前正在运行的生成任务，然后用导入文本创建新项目。"
+        }
+        return "当前项目会保持已保存状态，然后用导入文本创建新项目。"
+    }
+
+    private func createProject() {
+        store.createProjectFromImportedText(draftSourceText, splitSettings: draftSplitSettings)
+        didCreateProject()
+    }
+}
+
+private struct ImportForm: View {
+    @Binding var sourceText: String
+    @Binding var splitSettings: SplitSettings
+    let phaseErrorMessage: String?
+    let nextAction: () -> Void
+    let changeAction: () -> Void
     @State private var isDropTargeted = false
     @State private var importError: String?
 
     private var rangeIsValid: Bool {
-        store.splitSettings.maxCharacters >= store.splitSettings.minCharacters
-            && store.splitSettings.minCharacters > 0
+        splitSettings.maxCharacters >= splitSettings.minCharacters
+            && splitSettings.minCharacters > 0
     }
 
     private var textStatistics: TextStatistics {
-        TextStatistics(text: store.sourceText)
+        TextStatistics(text: sourceText)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             FileDropZone(
-                hasText: !store.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                hasText: !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 isTargeted: isDropTargeted,
                 openTextFile: openTextFile
             )
             .onDrop(of: [.fileURL, .plainText], isTargeted: $isDropTargeted) { providers in
                 handleDrop(providers)
             }
+            .padding(.top, 12)
 
             SeparatorLabel("或")
 
-            SourceTextEditor(text: $store.sourceText, statistics: textStatistics)
+            SourceTextEditor(text: $sourceText, statistics: textStatistics)
 
-            SplitSettingsPanel(settings: $store.splitSettings)
+            SplitSettingsPanel(settings: $splitSettings)
 
             if !rangeIsValid {
                 Label("最多字符必须大于或等于最少字符。", systemImage: "exclamationmark.triangle")
@@ -43,26 +119,26 @@ struct ImportView: View {
                     .foregroundStyle(.red)
             }
 
-            if store.phase == .failed, let message = store.errorMessage, store.selectedStep == .import {
-                Label(message, systemImage: "exclamationmark.triangle")
+            if let phaseErrorMessage {
+                Label(phaseErrorMessage, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }
 
             HStack {
                 Spacer()
                 Button {
-                    store.splitSourceText()
+                    nextAction()
                 } label: { Text("下一步") }
                 .buttonStyle(.borderedProminent)
-                .disabled(store.sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !rangeIsValid)
+                .disabled(sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !rangeIsValid)
             }
         }
         .padding(24)
-        .onChange(of: store.sourceText) {
-            store.saveCurrentProject()
+        .onChange(of: sourceText) {
+            changeAction()
         }
-        .onChange(of: store.splitSettings) {
-            store.saveCurrentProject()
+        .onChange(of: splitSettings) {
+            changeAction()
         }
     }
 
@@ -119,9 +195,9 @@ struct ImportView: View {
 
     @MainActor
     private func applyImportedText(_ text: String) {
-        store.sourceText = text
+        sourceText = text
         importError = nil
-        store.saveCurrentProject()
+        changeAction()
     }
 }
 

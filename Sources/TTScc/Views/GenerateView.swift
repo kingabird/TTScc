@@ -74,19 +74,9 @@ struct GenerateView: View {
         hasGeneratedAudios || store.finalOutputPath != nil
     }
 
-    private var selectedGeneratedAudioCount: Int {
-        store.generatedAudios.filter { $0.isSelected && $0.status == .completed && $0.audioPath != nil }.count
-    }
-
-    private var hasCompletedAudio: Bool {
-        store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                pageActions
-
                 generationSettingsModule
 
                 GenerationProgressView(store: store, showsDiagnosticLogs: false)
@@ -168,50 +158,6 @@ struct GenerateView: View {
 
     private var validSegmentCount: Int {
         store.segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
-    }
-
-    private var pageActions: some View {
-        HStack(spacing: 8) {
-            Spacer()
-
-            if hasGeneratedOutput {
-                Button {
-                    store.selectedStep = .edit
-                    store.saveCurrentProject()
-                } label: {
-                    Label("编辑分段", systemImage: "text.badge.plus")
-                }
-                .buttonStyle(.borderless)
-            }
-
-            ActionPopoverButton(
-                title: "导出",
-                systemImage: "square.and.arrow.up",
-                items: [
-                    ActionPopoverItem(
-                        id: "export-final-audio",
-                        title: "导出合成",
-                        systemImage: "waveform.path.badge.plus",
-                        isDisabled: store.finalOutputPath == nil,
-                        action: exportFinalAudio
-                    ),
-                    ActionPopoverItem(
-                        id: "export-selected-audios",
-                        title: "导出所选",
-                        systemImage: "checklist.checked",
-                        isDisabled: selectedGeneratedAudioCount == 0,
-                        action: { exportSelected(includeAll: false) }
-                    ),
-                    ActionPopoverItem(
-                        id: "export-all-audios",
-                        title: "导出全部",
-                        systemImage: "tray.and.arrow.up",
-                        isDisabled: !hasCompletedAudio,
-                        action: { exportSelected(includeAll: true) }
-                    )
-                ]
-            )
-        }
     }
 
     private var footerActions: some View {
@@ -546,27 +492,6 @@ struct GenerateView: View {
     private func deleteGeneratedAudio(_ audio: GeneratedAudio) {
         do {
             try store.deleteGeneratedAudio(audio.id)
-            actionError = nil
-        } catch {
-            actionError = error.localizedDescription
-        }
-    }
-
-    private func exportFinalAudio() {
-        guard let url = FilePanel.saveWAV(defaultName: "ttscc-combined.wav") else { return }
-        do {
-            try store.exportFinalAudio(to: url)
-            actionError = nil
-        } catch {
-            actionError = error.localizedDescription
-        }
-    }
-
-    private func exportSelected(includeAll: Bool) {
-        guard let directory = FilePanel.openDirectory() else { return }
-
-        do {
-            try store.exportSelectedGeneratedAudios(to: directory, includeAll: includeAll)
             actionError = nil
         } catch {
             actionError = error.localizedDescription

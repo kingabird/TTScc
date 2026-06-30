@@ -36,6 +36,10 @@ public final class TaskStore {
     public private(set) var savedProjects: [SavedProject]
     public private(set) var voicePresets: [VoicePreset]
 
+    public var hasCurrentProjectContent: Bool {
+        makeSnapshot().hasProjectContent
+    }
+
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
     @ObservationIgnored private let voicePresetStore: VoicePresetStore
@@ -105,6 +109,13 @@ public final class TaskStore {
         generationStartedAt = nil
         isIgnoringGenerationEvents = false
         saveCurrentProject()
+    }
+
+    public func createProjectFromImportedText(_ text: String, splitSettings: SplitSettings) {
+        startNewProject()
+        sourceText = text
+        self.splitSettings = splitSettings
+        splitSourceText()
     }
 
     public func refreshSavedProjects() {
