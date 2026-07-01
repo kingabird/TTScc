@@ -98,8 +98,12 @@ final class AppCommandSourceTests: XCTestCase {
             "The main workspace window should remove the default system sidebar toggle so only the app-positioned toggle remains visible."
         )
         XCTAssertTrue(
-            contentSource.contains("window?.toolbarStyle = .unifiedCompact"),
-            "The main workspace window should use a compact unified toolbar so the project title sits on the same row as the traffic-light controls."
+            contentSource.contains("window?.toolbarStyle = usesWorkspaceChrome ? .unified : .unifiedCompact"),
+            "The main workspace window should use a taller unified toolbar while keeping launcher chrome compact."
+        )
+        XCTAssertTrue(
+            contentSource.contains(".frame(minHeight: 30)"),
+            "The workspace toolbar title should reserve enough vertical space for the taller titlebar."
         )
         XCTAssertTrue(
             contentSource.contains("window?.styleMask.remove(.fullSizeContentView)"),
@@ -132,8 +136,16 @@ final class AppCommandSourceTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/Views/ContentView.swift")
-        return try String(contentsOf: sourceURL, encoding: .utf8)
+        return try [
+            "Sources/TTScc/Views/ContentView.swift",
+            "Sources/TTScc/Views/ProjectWorkflowView.swift",
+            "Sources/TTScc/Views/ProjectWorkspaceToolbar.swift",
+            "Sources/TTScc/Views/WindowAccessor.swift"
+        ]
+        .map { relativePath in
+            let sourceURL = packageRoot.appendingPathComponent(relativePath)
+            return try String(contentsOf: sourceURL, encoding: .utf8)
+        }
+        .joined(separator: "\n")
     }
 }

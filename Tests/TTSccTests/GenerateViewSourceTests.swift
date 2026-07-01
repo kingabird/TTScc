@@ -2,14 +2,7 @@ import XCTest
 
 final class GenerateViewSourceTests: XCTestCase {
     func testGenerateViewDoesNotUseSwiftUIMenuControls() throws {
-        let testFileURL = URL(fileURLWithPath: #filePath)
-        let packageRoot = testFileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/Views/GenerateView.swift")
-        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        let source = try generationScreenSource()
 
         XCTAssertFalse(
             source.contains("Menu {"),
@@ -22,17 +15,10 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testGenerateViewUsesPopoverActionsInsteadOfInlineActionClusters() throws {
-        let testFileURL = URL(fileURLWithPath: #filePath)
-        let packageRoot = testFileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/Views/GenerateView.swift")
-        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        let source = try actionPopoverSource()
 
         XCTAssertTrue(
-            source.contains("private struct ActionPopoverButton"),
+            source.contains("struct ActionPopoverButton"),
             "GenerateView should expose compact dropdown-like actions through a local Popover component, not SwiftUI Menu."
         )
         XCTAssertTrue(
@@ -55,7 +41,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testActionPopoverTriggerStaysClickableWhenAllItemsAreDisabled() throws {
-        let source = try generateViewSource()
+        let source = try actionPopoverSource()
 
         XCTAssertFalse(
             source.contains("items.allSatisfy(\\.isDisabled)"),
@@ -68,7 +54,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testActionPopoverRowsHaveHoverFeedback() throws {
-        let source = try generateViewSource()
+        let source = try actionPopoverSource()
 
         XCTAssertTrue(
             source.contains("private struct ActionPopoverRow"),
@@ -81,7 +67,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testVoicePresetSecondaryActionsUsePopover() throws {
-        let source = try generateViewSource()
+        let source = try generationParameterSidebarSource()
 
         XCTAssertTrue(
             source.contains("title: \"音色操作\""),
@@ -115,7 +101,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testGenerationParametersMoveIntoLeftSidebarSections() throws {
-        let source = try generateViewSource()
+        let source = try generationParameterSidebarSource()
 
         XCTAssertTrue(
             source.contains("struct GenerationParameterSidebarView"),
@@ -179,7 +165,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testGeneratedAudioRowsRenderWaveformBesideTextEditor() throws {
-        let source = try generateViewSource()
+        let source = try generatedAudioReviewSource() + audioWaveformViewSource()
 
         XCTAssertTrue(
             source.contains("private var textAndWaveformRow"),
@@ -196,7 +182,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testGeneratedAudioWaveformSupportsClickToPlayAndProgress() throws {
-        let source = try generateViewSource()
+        let source = try generatedAudioReviewSource() + audioWaveformViewSource()
 
         XCTAssertTrue(
             source.contains("playFromWaveform: { progress in"),
@@ -213,7 +199,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testGeneratedAudioPlayButtonCanShowPauseState() throws {
-        let source = try generateViewSource()
+        let source = try generatedAudioReviewSource()
 
         XCTAssertTrue(
             source.contains("Image(systemName: isPlaying ? \"pause.fill\" : \"play.fill\")"),
@@ -226,7 +212,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testGeneratedAudioPlaybackReusesCurrentAudioBeforeCreatingSound() throws {
-        let source = try generateViewSource()
+        let source = try generatedAudioReviewSource()
         guard let toggleRange = source.range(of: "private func togglePlayback") else {
             return XCTFail("GenerateView should keep generated audio playback in a local toggle helper.")
         }
@@ -270,7 +256,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testAdvancedParametersAreCollapsedByDefault() throws {
-        let source = try generateViewSource()
+        let source = try generationParameterSidebarSource()
 
         XCTAssertTrue(
             source.contains("@State private var isAdvancedParametersExpanded = false"),
@@ -300,13 +286,13 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testAdvancedParameterTitleUsesFullWidthClickableLabel() throws {
-        let source = try generateViewSource()
+        let source = try generationParameterSidebarSource()
 
         guard let advancedRange = source.range(of: "private var advancedParameterSection") else {
             return XCTFail("GenerateView should keep an advanced parameter section.")
         }
         let suffix = String(source[advancedRange.lowerBound...])
-        let end = suffix.range(of: "private var generationWorkspacePane")?.lowerBound ?? suffix.endIndex
+        let end = suffix.range(of: "private var voicePresetPanel")?.lowerBound ?? suffix.endIndex
         let advancedSource = String(suffix[..<end])
 
         XCTAssertTrue(
@@ -324,7 +310,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testSidebarParameterControlsAvoidOldWideFrames() throws {
-        let source = try generateViewSource()
+        let source = try generationScreenSource()
 
         XCTAssertFalse(
             source.contains(".frame(width: 260)"),
@@ -341,7 +327,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testBoundedParameterRowsUseInspectorStyleSliders() throws {
-        let source = try generateViewSource()
+        let source = try generationParameterRowsSource()
         let doubleRowSource = try boundedDoubleParameterRowSource()
         let intRowSource = try boundedIntParameterRowSource()
 
@@ -362,7 +348,7 @@ final class GenerateViewSourceTests: XCTestCase {
             "Integer parameter rows should not keep the old stepper control."
         )
         XCTAssertTrue(
-            source.contains("private struct ParameterValueFieldModifier"),
+            source.contains("struct ParameterValueFieldModifier"),
             "Parameter value text fields should share a compact right-aligned value-box style."
         )
         XCTAssertTrue(
@@ -410,7 +396,7 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     func testEmptyGeneratedAudioStateCentersProgressAndButtonsInRightPane() throws {
-        let source = try generateViewSource()
+        let source = try sourceFile("Views/GenerateView.swift")
 
         XCTAssertTrue(
             source.contains("private var generationWorkspacePane"),
@@ -432,39 +418,32 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     private func generateViewSource() throws -> String {
-        let testFileURL = URL(fileURLWithPath: #filePath)
-        let packageRoot = testFileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/Views/GenerateView.swift")
-        return try String(contentsOf: sourceURL, encoding: .utf8)
+        try sourceFile("Views/GenerateView.swift")
+    }
+
+    private func generationScreenSource() throws -> String {
+        try [
+            "Views/GenerateView.swift",
+            "Views/GenerationParameterSidebarView.swift",
+            "Views/GeneratedAudioReviewView.swift",
+            "Views/ActionPopoverButton.swift",
+            "Views/AudioWaveformView.swift",
+            "Views/GenerationParameterRows.swift"
+        ]
+        .map(sourceFile)
+        .joined(separator: "\n")
     }
 
     private func generationProgressViewSource() throws -> String {
-        let testFileURL = URL(fileURLWithPath: #filePath)
-        let packageRoot = testFileURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/Views/GenerationProgressView.swift")
-        return try String(contentsOf: sourceURL, encoding: .utf8)
+        try sourceFile("Views/GenerationProgressView.swift")
     }
 
     private func audioWaveformViewSource() throws -> String {
-        let source = try generateViewSource()
-        guard let start = source.range(of: "private struct AudioWaveformView") else {
-            throw NSError(domain: "GenerateViewSourceTests", code: 1)
-        }
-        let suffix = String(source[start.lowerBound...])
-        let end = suffix.range(of: "private struct AdvancedGenerationSettingsView")?.lowerBound ?? suffix.endIndex
-        return String(suffix[..<end])
+        try sourceFile("Views/AudioWaveformView.swift")
     }
 
     private func voicePresetPanelSource() throws -> String {
-        let source = try generateViewSource()
+        let source = try generationParameterSidebarSource()
         guard let start = source.range(of: "private var voicePresetPanel") else {
             throw NSError(domain: "GenerateViewSourceTests", code: 1)
         }
@@ -474,32 +453,50 @@ final class GenerateViewSourceTests: XCTestCase {
     }
 
     private func generationParameterSidebarSource() throws -> String {
-        let source = try generateViewSource()
-        guard let start = source.range(of: "struct GenerationParameterSidebarView") else {
-            throw NSError(domain: "GenerateViewSourceTests", code: 1)
-        }
-        let suffix = String(source[start.lowerBound...])
-        let end = suffix.range(of: "private var voiceParameterSection")?.lowerBound ?? suffix.endIndex
-        return String(suffix[..<end])
+        try sourceFile("Views/GenerationParameterSidebarView.swift")
     }
 
     private func boundedDoubleParameterRowSource() throws -> String {
-        let source = try generateViewSource()
-        guard let start = source.range(of: "private struct BoundedDoubleParameterRow") else {
+        let source = try generationParameterRowsSource()
+        guard let start = source.range(of: "struct BoundedDoubleParameterRow") else {
             throw NSError(domain: "GenerateViewSourceTests", code: 1)
         }
         let suffix = String(source[start.lowerBound...])
-        let end = suffix.range(of: "private struct BoundedIntParameterRow")?.lowerBound ?? suffix.endIndex
+        let end = suffix.range(of: "struct BoundedIntParameterRow")?.lowerBound ?? suffix.endIndex
         return String(suffix[..<end])
     }
 
     private func boundedIntParameterRowSource() throws -> String {
-        let source = try generateViewSource()
-        guard let start = source.range(of: "private struct BoundedIntParameterRow") else {
+        let source = try generationParameterRowsSource()
+        guard let start = source.range(of: "struct BoundedIntParameterRow") else {
             throw NSError(domain: "GenerateViewSourceTests", code: 1)
         }
         let suffix = String(source[start.lowerBound...])
-        let end = suffix.range(of: "private struct ParameterValueFieldModifier")?.lowerBound ?? suffix.endIndex
+        let end = suffix.range(of: "struct ParameterValueFieldModifier")?.lowerBound ?? suffix.endIndex
         return String(suffix[..<end])
+    }
+
+    private func generatedAudioReviewSource() throws -> String {
+        try sourceFile("Views/GeneratedAudioReviewView.swift")
+    }
+
+    private func actionPopoverSource() throws -> String {
+        try sourceFile("Views/ActionPopoverButton.swift")
+    }
+
+    private func generationParameterRowsSource() throws -> String {
+        try sourceFile("Views/GenerationParameterRows.swift")
+    }
+
+    private func sourceFile(_ path: String) throws -> String {
+        let testFileURL = URL(fileURLWithPath: #filePath)
+        let packageRoot = testFileURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let sourceURL = packageRoot
+            .appendingPathComponent("Sources/TTScc")
+            .appendingPathComponent(path)
+        return try String(contentsOf: sourceURL, encoding: .utf8)
     }
 }

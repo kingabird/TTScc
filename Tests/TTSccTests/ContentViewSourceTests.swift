@@ -144,7 +144,7 @@ final class ContentViewSourceTests: XCTestCase {
         let source = try contentViewSource()
 
         XCTAssertTrue(
-            source.contains("private struct ProjectWorkspaceToolbarTitle"),
+            source.contains("struct ProjectWorkspaceToolbarTitle"),
             "The workspace should keep its project title in the window toolbar."
         )
         XCTAssertTrue(
@@ -206,8 +206,8 @@ final class ContentViewSourceTests: XCTestCase {
         let source = try contentViewSource()
         let toolbarTitleSource = try sourceSection(
             in: source,
-            from: "private struct ProjectWorkspaceToolbarTitle",
-            to: "private struct ProjectWorkspaceToolbarActions"
+            from: "struct ProjectWorkspaceToolbarTitle",
+            to: "struct ProjectWorkspaceToolbarActions"
         )
 
         XCTAssertTrue(
@@ -229,8 +229,8 @@ final class ContentViewSourceTests: XCTestCase {
         )
         let projectWorkflowSource = try sourceSection(
             in: source,
-            from: "private struct ProjectWorkflowView",
-            to: "private struct ProjectWorkspaceToolbarTitle"
+            from: "struct ProjectWorkflowView",
+            to: "struct ProjectWorkspaceToolbarTitle"
         )
 
         XCTAssertTrue(
@@ -265,9 +265,21 @@ final class ContentViewSourceTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/Views/ContentView.swift")
-        return try String(contentsOf: sourceURL, encoding: .utf8)
+        return try [
+            "Sources/TTScc/Views/ContentView.swift",
+            "Sources/TTScc/Views/LauncherWindowView.swift",
+            "Sources/TTScc/Views/WindowAccessor.swift",
+            "Sources/TTScc/Views/LauncherContentView.swift",
+            "Sources/TTScc/Views/ProjectWorkflowView.swift",
+            "Sources/TTScc/Views/ProjectWorkspaceToolbar.swift",
+            "Sources/TTScc/Views/BackendSettingsView.swift",
+            "Sources/TTScc/Views/ExistingProjectsView.swift"
+        ]
+        .map { relativePath in
+            let sourceURL = packageRoot.appendingPathComponent(relativePath)
+            return try String(contentsOf: sourceURL, encoding: .utf8)
+        }
+        .joined(separator: "\n")
     }
 
     private func sourceSection(in source: String, from startMarker: String, to endMarker: String) throws -> String {

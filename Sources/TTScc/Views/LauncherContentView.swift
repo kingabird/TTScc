@@ -1,0 +1,62 @@
+import SwiftUI
+
+struct LauncherContentView: View {
+    @Bindable var store: TaskStore
+    @Binding var selectedSection: SidebarSection
+    var didOpenProject: () -> Void
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selectedSection) {
+                ForEach(SidebarSection.allCases, id: \.self) { section in
+                    Label(section.title, systemImage: section.systemImage)
+                        .tag(section)
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationTitle("TTScc")
+        } detail: {
+            Group {
+                switch selectedSection {
+                case .importText:
+                    ImportDraftView(store: store, didCreateProject: didOpenProject)
+                case .existingProjects:
+                    ExistingProjectsView(store: store, didOpenProject: didOpenProject)
+                case .backendSettings:
+                    BackendSettingsView(store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+enum SidebarSection: String, CaseIterable {
+    case importText
+    case existingProjects
+    case backendSettings
+}
+
+private extension SidebarSection {
+    var title: String {
+        switch self {
+        case .importText:
+            "导入文本"
+        case .existingProjects:
+            "已有项目"
+        case .backendSettings:
+            "后端设置"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .importText:
+            "text.page"
+        case .existingProjects:
+            "tray.full"
+        case .backendSettings:
+            "gearshape"
+        }
+    }
+}

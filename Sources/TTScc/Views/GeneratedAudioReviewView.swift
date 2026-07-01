@@ -1,0 +1,521 @@
+import AppKit
+import SwiftUI
+
+struct GeneratedAudioReviewView: View {
+    @Bindable var store: TaskStore
+    @Binding var pendingDeleteAudio: GeneratedAudio?
+    @Binding var actionError: String?
+    @State private var playbackController = AudioPlaybackController()
+    @State private var activePlaybackAudioID: GeneratedAudio.ID?
+    @State private var playingAudioID: GeneratedAudio.ID?
+    @State private var playbackProgress: Double = 0
+    @State private var pendingRegenerateAudio: GeneratedAudio?
+    @State private var pendingRegenerateText = ""
+    @State private var insertedDrafts: [InsertedAudioDraft] = []
+    private let playbackTimer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
+
+    private var selectableAudioCount: Int {
+        store.generatedAudios.filter { canSelect($0) }.count
+    }
+
+    private var selectedAudioCount: Int {
+        store.generatedAudios.filter { canSelect($0) && $0.isSelected }.count
+    }
+
+    private var isAllSelectableAudioSelected: Bool {
+        selectableAudioCount > 0 && selectedAudioCount == selectableAudioCount
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("已生成音频")
+                    .font(.headline)
+
+                Spacer()
+
+                Toggle(isOn: Binding(
+                    get: { isAllSelectableAudioSelected },
+                    set: { store.setAllGeneratedAudioSelection($0) }
+                )) {
+                    Text("全选")
+                }
+                .toggleStyle(.checkbox)
+                .disabled(selectableAudioCount == 0)
+
+                Text("\(selectedAudioCount) / \(selectableAudioCount)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            LazyVStack(spacing: 8) {
+                ForEach(store.generatedAudios) { audio in
+                    GeneratedAudioRow(
+                        audio: audio,
+                        isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
+                        isPlaying: playingAudioID == audio.id,
+                        playbackProgress: activePlaybackAudioID == audio.id ? playbackProgress : 0,
+                        setSelected: { isSelected in
+                            store.setGeneratedAudioSelection(audio.id, isSelected: isSelected)
+                        },
+                        play: {
+                            togglePlayback(audio)
+                        },
+                        regenerate: { draftText in
+                            pendingRegenerateAudio = audio
+                            pendingRegenerateText = draftText
+                        },
+                        refreshWaveform: {
+                            try? store.refreshGeneratedAudioWaveform(audio.id)
+                        },
+                        playFromWaveform: { progress in
+                            playFromWaveform(audio, progress: progress)
+                        },
+                        insertBelow: {
+                            insertedDrafts.append(InsertedAudioDraft(afterAudioID: audio.id))
+                        },
+                        export: {
+                            exportSingle(audio)
+                        },
+                        delete: {
+                            pendingDeleteAudio = audio
+                        }
+                    )
+
+                    ForEach(insertedDrafts.filter { $0.afterAudioID == audio.id }) { draft in
+                        InsertedAudioDraftRow(
+                            ordinal: audio.ordinal + 1,
+                            isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
+                            text: draftTextBinding(for: draft.id),
+                            generate: {
+                                commitInsertedDraft(draft)
+                            },
+                            delete: {
+                                insertedDrafts.removeAll { $0.id == draft.id }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            playbackController.stop()
+            activePlaybackAudioID = nil
+            playingAudioID = nil
+            playbackProgress = 0
+        }
+        .onReceive(playbackTimer) { _ in
+            guard let activePlaybackAudioID else { return }
+            playbackProgress = playbackController.progress(id: activePlaybackAudioID)
+            playbackController.refreshPlaybackState()
+            if let playingAudioID, !playbackController.isPlaying(id: playingAudioID) {
+                self.playingAudioID = nil
+            }
+            if !playbackController.hasCurrentAudio(id: activePlaybackAudioID) {
+                self.activePlaybackAudioID = nil
+                playbackProgress = 0
+            }
+        }
+        .confirmationDialog(
+            "重新生成这条音频？",
+            isPresented: Binding(
+                get: { pendingRegenerateAudio != nil },
+                set: { isPresented in
+                    if !isPresented {
+                        pendingRegenerateAudio = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("重新生成", role: .destructive) {
+                if let audio = pendingRegenerateAudio {
+                    store.regenerateGeneratedAudio(audio.id, replacementText: pendingRegenerateText)
+                }
+                pendingRegenerateAudio = nil
+                pendingRegenerateText = ""
+            }
+            Button("取消", role: .cancel) {
+                pendingRegenerateAudio = nil
+                pendingRegenerateText = ""
+            }
+        } message: {
+            Text("会使用当前文本重新生成，并替换该条已有音频。最终合成音频需要重新合成。")
+        }
+    }
+
+    private func togglePlayback(_ audio: GeneratedAudio) {
+        if let isPlaying = playbackController.toggleCurrent(id: audio.id) {
+            activePlaybackAudioID = audio.id
+            playingAudioID = isPlaying ? audio.id : nil
+            playbackProgress = playbackController.progress(id: audio.id)
+            return
+        }
+
+        guard audio.status == .completed, let audioPath = audio.audioPath else { return }
+        guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
+        let isPlaying = playbackController.toggle(sound, id: audio.id)
+        activePlaybackAudioID = audio.id
+        playingAudioID = isPlaying ? audio.id : nil
+        playbackProgress = playbackController.progress(id: audio.id)
+    }
+
+    private func playFromWaveform(_ audio: GeneratedAudio, progress: Double) {
+        guard audio.status == .completed, let audioPath = audio.audioPath else { return }
+        guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
+        playbackController.play(sound, id: audio.id, startProgress: progress)
+        activePlaybackAudioID = audio.id
+        playingAudioID = audio.id
+        playbackProgress = playbackController.progress(id: audio.id)
+    }
+
+    private func canSelect(_ audio: GeneratedAudio) -> Bool {
+        audio.status == .completed && audio.audioPath != nil
+    }
+
+    private func exportSingle(_ audio: GeneratedAudio) {
+        guard let audioPath = audio.audioPath else { return }
+        let defaultName = URL(fileURLWithPath: audioPath).lastPathComponent
+        guard let url = FilePanel.saveWAV(defaultName: defaultName) else { return }
+
+        do {
+            try store.exportGeneratedAudio(audio.id, to: url)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    private func draftTextBinding(for draftID: UUID) -> Binding<String> {
+        Binding(
+            get: {
+                insertedDrafts.first(where: { $0.id == draftID })?.text ?? ""
+            },
+            set: { newText in
+                guard let index = insertedDrafts.firstIndex(where: { $0.id == draftID }) else { return }
+                insertedDrafts[index].text = newText
+            }
+        )
+    }
+
+    private func commitInsertedDraft(_ draft: InsertedAudioDraft) {
+        let text = insertedDrafts.first(where: { $0.id == draft.id })?.text ?? draft.text
+        guard let insertedID = store.commitInsertedGeneratedAudio(after: draft.afterAudioID, text: text) else { return }
+        insertedDrafts.removeAll { $0.id == draft.id }
+        store.regenerateGeneratedAudio(insertedID)
+    }
+}
+
+private struct InsertedAudioDraft: Identifiable, Equatable {
+    let id: UUID
+    let afterAudioID: GeneratedAudio.ID
+    var text: String
+
+    init(id: UUID = UUID(), afterAudioID: GeneratedAudio.ID, text: String = "") {
+        self.id = id
+        self.afterAudioID = afterAudioID
+        self.text = text
+    }
+}
+
+private struct InsertedAudioDraftRow: View {
+    let ordinal: Int
+    let isRunning: Bool
+    @Binding var text: String
+    var generate: () -> Void
+    var delete: () -> Void
+    @State private var isHovered = false
+
+    private var canGenerate: Bool {
+        !isRunning && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Toggle("", isOn: .constant(false))
+                .labelsHidden()
+                .disabled(true)
+                .opacity(0.35)
+
+            Text(String(format: "%02d", ordinal))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 28, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Label("草稿", systemImage: "pencil")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+
+                TextEditor(text: $text)
+                    .font(.callout)
+                    .frame(minHeight: 52, maxHeight: 104)
+                    .padding(5)
+                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                    }
+                    .disabled(isRunning)
+            }
+
+            Spacer()
+
+            Button(action: generate) {
+                Image(systemName: "waveform")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(!canGenerate)
+            .help("生成")
+
+            Button(role: .destructive, action: delete) {
+                Image(systemName: "trash")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(isRunning)
+            .help("删除草稿")
+        }
+        .padding(10)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
+        }
+        .onHover { isHovered = $0 }
+    }
+
+    private var rowBorderColor: Color {
+        isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
+    }
+}
+
+private struct GeneratedAudioRow: View {
+    let audio: GeneratedAudio
+    let isRunning: Bool
+    let isPlaying: Bool
+    let playbackProgress: Double
+    var setSelected: (Bool) -> Void
+    var play: () -> Void
+    var regenerate: (String) -> Void
+    var refreshWaveform: () -> Void
+    var playFromWaveform: (Double) -> Void
+    var insertBelow: () -> Void
+    var export: () -> Void
+    var delete: () -> Void
+    @State private var draftText: String
+    @State private var isHovered = false
+
+    init(
+        audio: GeneratedAudio,
+        isRunning: Bool,
+        isPlaying: Bool,
+        playbackProgress: Double,
+        setSelected: @escaping (Bool) -> Void,
+        play: @escaping () -> Void,
+        regenerate: @escaping (String) -> Void,
+        refreshWaveform: @escaping () -> Void,
+        playFromWaveform: @escaping (Double) -> Void,
+        insertBelow: @escaping () -> Void,
+        export: @escaping () -> Void,
+        delete: @escaping () -> Void
+    ) {
+        self.audio = audio
+        self.isRunning = isRunning
+        self.isPlaying = isPlaying
+        self.playbackProgress = playbackProgress
+        self.setSelected = setSelected
+        self.play = play
+        self.regenerate = regenerate
+        self.refreshWaveform = refreshWaveform
+        self.playFromWaveform = playFromWaveform
+        self.insertBelow = insertBelow
+        self.export = export
+        self.delete = delete
+        _draftText = State(initialValue: audio.text)
+    }
+
+    private var canUseAudio: Bool {
+        audio.status == .completed && audio.audioPath != nil
+    }
+
+    private var canRegenerate: Bool {
+        !isRunning && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Toggle("", isOn: Binding(
+                get: { audio.isSelected },
+                set: setSelected
+            ))
+            .labelsHidden()
+            .disabled(!canUseAudio)
+
+            Text(String(format: "%02d", audio.ordinal))
+                .font(.caption.monospacedDigit().weight(.semibold))
+                .foregroundStyle(statusColor)
+                .frame(width: 28, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 4) {
+                statusLine
+
+                textAndWaveformRow
+
+                if let errorMessage = audio.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer()
+
+            Button(action: play) {
+                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(!canUseAudio)
+            .help(isPlaying ? "暂停" : "试听")
+
+            Button {
+                regenerate(draftText)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 24, height: 24)
+            }
+            .disabled(!canRegenerate)
+            .help("重新生成")
+
+            ActionPopoverButton(
+                title: "更多",
+                systemImage: "ellipsis.circle",
+                showsTitle: false,
+                items: [
+                    ActionPopoverItem(
+                        id: "insert-below",
+                        title: "向下新增一条",
+                        systemImage: "plus.square.on.square",
+                        isDisabled: isRunning,
+                        action: insertBelow
+                    ),
+                    ActionPopoverItem(
+                        id: "export-single",
+                        title: "导出单条",
+                        systemImage: "square.and.arrow.up",
+                        isDisabled: !canUseAudio,
+                        action: export
+                    ),
+                    ActionPopoverItem(
+                        id: "delete-audio",
+                        title: "删除文本和音频",
+                        systemImage: "trash",
+                        role: .destructive,
+                        isDisabled: isRunning,
+                        action: delete
+                    )
+                ]
+            )
+            .help("更多操作")
+        }
+        .padding(10)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
+        }
+        .onHover { isHovered = $0 }
+        .onAppear(perform: refreshWaveformIfNeeded)
+        .onChange(of: audio.audioPath) {
+            refreshWaveformIfNeeded()
+        }
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 8) {
+            Label(statusText, systemImage: statusImage)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(statusColor)
+
+            if audio.status == .running {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 48)
+            }
+        }
+    }
+
+    private var textAndWaveformRow: some View {
+        HStack(alignment: .top, spacing: 10) {
+            TextEditor(text: $draftText)
+                .font(.callout)
+                .frame(minHeight: 58, maxHeight: 104)
+                .padding(5)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                }
+                .disabled(isRunning)
+                .onChange(of: audio.text) {
+                    draftText = audio.text
+                }
+
+            AudioWaveformView(
+                peaks: audio.waveformPeaks,
+                progress: playbackProgress,
+                isEnabled: canUseAudio,
+                onSeek: playFromWaveform
+            )
+            .frame(width: 192, height: 68)
+        }
+    }
+
+    private func refreshWaveformIfNeeded() {
+        guard canUseAudio else { return }
+        refreshWaveform()
+    }
+
+    private var statusText: String {
+        switch audio.status {
+        case .pending:
+            audio.audioPath == nil ? "等待" : "待重新生成"
+        case .running:
+            "生成中"
+        case .completed:
+            "已生成"
+        case .failed:
+            "失败"
+        }
+    }
+
+    private var statusImage: String {
+        switch audio.status {
+        case .pending:
+            audio.audioPath == nil ? "circle" : "pencil.and.scribble"
+        case .running:
+            "waveform"
+        case .completed:
+            "checkmark.circle"
+        case .failed:
+            "exclamationmark.triangle"
+        }
+    }
+
+    private var statusColor: Color {
+        switch audio.status {
+        case .pending:
+            .secondary
+        case .running:
+            .accentColor
+        case .completed:
+            .green
+        case .failed:
+            .red
+        }
+    }
+
+    private var rowBorderColor: Color {
+        isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
+    }
+}
