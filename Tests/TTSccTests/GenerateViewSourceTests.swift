@@ -97,16 +97,54 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
-    func testParameterTabsUseIntrinsicLeftAlignedSegmentedPicker() throws {
+    func testVoicePresetCardRemovesLeadingStatusIconAndUsesCirclePlayButton() throws {
+        let source = try voicePresetPanelSource()
+
+        XCTAssertFalse(
+            source.contains("waveform.circle"),
+            "The voice preset card should not keep a separate leading status icon."
+        )
+        XCTAssertFalse(
+            source.contains("checkmark.circle.fill"),
+            "The voice preset card should not keep a separate leading selected-state icon."
+        )
+        XCTAssertTrue(
+            source.contains("Image(systemName: \"play.circle\")"),
+            "The voice preview action should use a circle icon like the secondary actions button."
+        )
+    }
+
+    func testGenerationParametersMoveIntoLeftSidebarSections() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("struct GenerationParameterSidebarView"),
+            "GenerateView should move generation parameters into a dedicated left sidebar."
+        )
+        XCTAssertTrue(
+            source.contains("private var voiceParameterSection"),
+            "The generation sidebar should put the voice section at the top."
+        )
+        XCTAssertTrue(
+            source.contains("private var commonParameterSection"),
+            "The generation sidebar should keep common parameters in the middle."
+        )
+        XCTAssertTrue(
+            source.contains("private var advancedParameterSection"),
+            "The generation sidebar should keep advanced parameters at the bottom."
+        )
+    }
+
+    func testGenerateViewBodyOnlyRendersWorkspacePane() throws {
         let source = try generateViewSource()
 
         XCTAssertFalse(
-            source.contains(".frame(width: 240)"),
-            "The common/advanced segmented picker should not use a fixed width that centers the control away from the leading edge."
+            source.contains("HStack(spacing: 0) {\n            generationParameterSidebar"),
+            "GenerateView should not keep the parameter sidebar as a manual content column."
         )
         XCTAssertTrue(
-            source.contains(".fixedSize(horizontal: true, vertical: false)"),
-            "The common/advanced segmented picker should keep its intrinsic width so it aligns with the leading edge."
+            source.contains("var body: some View {\n        generationWorkspacePane"),
+            "GenerateView should render only the right-side generation workspace; the parameter sidebar belongs to ContentView's NavigationSplitView."
         )
     }
 
@@ -231,19 +269,165 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
-    func testResetParametersSitsOnParameterTabRow() throws {
+    func testAdvancedParametersAreCollapsedByDefault() throws {
         let source = try generateViewSource()
 
-        guard let tabsRange = source.range(of: "private var parameterTabRow") else {
-            return XCTFail("GenerateView should extract the common/advanced tab row so reset parameters lives with it.")
-        }
-        let suffix = String(source[tabsRange.lowerBound...])
-        let rowEnd = suffix.range(of: "private var commonGenerationSettings")?.lowerBound ?? suffix.endIndex
-        let rowSource = String(suffix[..<rowEnd])
+        XCTAssertTrue(
+            source.contains("@State private var isAdvancedParametersExpanded = false"),
+            "Advanced parameters should be collapsed by default in the parameter sidebar."
+        )
+        XCTAssertTrue(
+            source.contains("DisclosureGroup(isExpanded: $isAdvancedParametersExpanded)"),
+            "Advanced parameters should use a disclosure group so they can stay collapsed by default."
+        )
+    }
+
+    func testGenerationParameterHeaderOwnsResetButtonAndDivider() throws {
+        let source = try generationParameterSidebarSource()
 
         XCTAssertTrue(
-            rowSource.contains("Label(\"重置参数\", systemImage: \"arrow.counterclockwise\")"),
-            "Reset parameters should sit on the same row as the common/advanced tabs."
+            source.contains("private var generationParameterHeader"),
+            "The parameter sidebar should extract a header row for the title and reset button."
+        )
+        XCTAssertTrue(
+            source.contains("Label(\"重置参数\", systemImage: \"arrow.counterclockwise\")"),
+            "The reset button should live on the same row as the generation parameter title."
+        )
+        XCTAssertTrue(
+            source.contains("Divider()"),
+            "A thin divider should sit directly under the generation parameter header row."
+        )
+    }
+
+    func testAdvancedParameterTitleUsesFullWidthClickableLabel() throws {
+        let source = try generateViewSource()
+
+        guard let advancedRange = source.range(of: "private var advancedParameterSection") else {
+            return XCTFail("GenerateView should keep an advanced parameter section.")
+        }
+        let suffix = String(source[advancedRange.lowerBound...])
+        let end = suffix.range(of: "private var generationWorkspacePane")?.lowerBound ?? suffix.endIndex
+        let advancedSource = String(suffix[..<end])
+
+        XCTAssertTrue(
+            advancedSource.contains("HStack"),
+            "The advanced disclosure label should use a full-width row."
+        )
+        XCTAssertTrue(
+            advancedSource.contains("Spacer()"),
+            "The advanced disclosure label should fill the sidebar width so the whole title row is clickable."
+        )
+        XCTAssertTrue(
+            advancedSource.contains(".contentShape(Rectangle())"),
+            "The advanced disclosure label should make the full row a click target."
+        )
+    }
+
+    func testSidebarParameterControlsAvoidOldWideFrames() throws {
+        let source = try generateViewSource()
+
+        XCTAssertFalse(
+            source.contains(".frame(width: 260)"),
+            "Sidebar parameters should not keep the old wide device picker frame."
+        )
+        XCTAssertFalse(
+            source.contains(".frame(minWidth: 300)"),
+            "Sidebar parameters should not keep old minimum text-field widths that overflow the parameter sidebar."
+        )
+        XCTAssertFalse(
+            source.contains("Grid(alignment: .leadingFirstTextBaseline"),
+            "Sidebar parameters should use vertical field rows instead of the old wide two-column grid."
+        )
+    }
+
+    func testBoundedParameterRowsUseInspectorStyleSliders() throws {
+        let source = try generateViewSource()
+        let doubleRowSource = try boundedDoubleParameterRowSource()
+        let intRowSource = try boundedIntParameterRowSource()
+
+        XCTAssertTrue(
+            doubleRowSource.contains("Slider(value: boundedValue, in: range, step: step)"),
+            "Double generation parameters should use compact inspector-style sliders instead of steppers."
+        )
+        XCTAssertTrue(
+            intRowSource.contains("Slider(value: sliderValue, in: doubleRange, step: Double(step))"),
+            "Integer generation parameters should use compact inspector-style sliders instead of steppers."
+        )
+        XCTAssertFalse(
+            doubleRowSource.contains("Stepper("),
+            "Double parameter rows should not keep the old stepper control."
+        )
+        XCTAssertFalse(
+            intRowSource.contains("Stepper("),
+            "Integer parameter rows should not keep the old stepper control."
+        )
+        XCTAssertTrue(
+            source.contains("private struct ParameterValueFieldModifier"),
+            "Parameter value text fields should share a compact right-aligned value-box style."
+        )
+        XCTAssertTrue(
+            source.contains(".modifier(ParameterValueFieldModifier(width:"),
+            "Parameter rows should render the current value in a compact right-side value field."
+        )
+    }
+
+    func testBoundedParameterValueFieldsOnlyEditAfterClick() throws {
+        let doubleRowSource = try boundedDoubleParameterRowSource()
+        let intRowSource = try boundedIntParameterRowSource()
+
+        XCTAssertTrue(
+            doubleRowSource.contains("@State private var isEditingValue = false"),
+            "Double parameter rows should normally render a plain value instead of an always-visible text field."
+        )
+        XCTAssertTrue(
+            intRowSource.contains("@State private var isEditingValue = false"),
+            "Integer parameter rows should normally render a plain value instead of an always-visible text field."
+        )
+        XCTAssertTrue(
+            doubleRowSource.contains("if isEditingValue"),
+            "Double parameter rows should show the text field only while editing."
+        )
+        XCTAssertTrue(
+            intRowSource.contains("if isEditingValue"),
+            "Integer parameter rows should show the text field only while editing."
+        )
+        XCTAssertTrue(
+            doubleRowSource.contains("Text(formattedValue)"),
+            "Double parameter rows should show a non-editing formatted value by default."
+        )
+        XCTAssertTrue(
+            intRowSource.contains("Text(formattedValue)"),
+            "Integer parameter rows should show a non-editing formatted value by default."
+        )
+        XCTAssertTrue(
+            doubleRowSource.contains(".onTapGesture { isEditingValue = true }"),
+            "Clicking the double parameter value should switch it into editing mode."
+        )
+        XCTAssertTrue(
+            intRowSource.contains(".onTapGesture { isEditingValue = true }"),
+            "Clicking the integer parameter value should switch it into editing mode."
+        )
+    }
+
+    func testEmptyGeneratedAudioStateCentersProgressAndButtonsInRightPane() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("private var generationWorkspacePane"),
+            "GenerateView should isolate the right-side generation workspace pane."
+        )
+        XCTAssertTrue(
+            source.contains("private var emptyAudioGenerationState"),
+            "GenerateView should have an empty-audio state for centering progress and actions before generation starts."
+        )
+        XCTAssertTrue(
+            source.contains("GenerationProgressView(store: store, showsDiagnosticLogs: false)")
+                && source.contains("footerActions"),
+            "The empty state should keep progress above the generation action buttons."
+        )
+        XCTAssertTrue(
+            source.contains(".frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)"),
+            "The empty-audio state should center progress and actions in the right pane."
         )
     }
 
@@ -276,6 +460,46 @@ final class GenerateViewSourceTests: XCTestCase {
         }
         let suffix = String(source[start.lowerBound...])
         let end = suffix.range(of: "private struct AdvancedGenerationSettingsView")?.lowerBound ?? suffix.endIndex
+        return String(suffix[..<end])
+    }
+
+    private func voicePresetPanelSource() throws -> String {
+        let source = try generateViewSource()
+        guard let start = source.range(of: "private var voicePresetPanel") else {
+            throw NSError(domain: "GenerateViewSourceTests", code: 1)
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "private var currentVoicePreset")?.lowerBound ?? suffix.endIndex
+        return String(suffix[..<end])
+    }
+
+    private func generationParameterSidebarSource() throws -> String {
+        let source = try generateViewSource()
+        guard let start = source.range(of: "struct GenerationParameterSidebarView") else {
+            throw NSError(domain: "GenerateViewSourceTests", code: 1)
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "private var voiceParameterSection")?.lowerBound ?? suffix.endIndex
+        return String(suffix[..<end])
+    }
+
+    private func boundedDoubleParameterRowSource() throws -> String {
+        let source = try generateViewSource()
+        guard let start = source.range(of: "private struct BoundedDoubleParameterRow") else {
+            throw NSError(domain: "GenerateViewSourceTests", code: 1)
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "private struct BoundedIntParameterRow")?.lowerBound ?? suffix.endIndex
+        return String(suffix[..<end])
+    }
+
+    private func boundedIntParameterRowSource() throws -> String {
+        let source = try generateViewSource()
+        guard let start = source.range(of: "private struct BoundedIntParameterRow") else {
+            throw NSError(domain: "GenerateViewSourceTests", code: 1)
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "private struct ParameterValueFieldModifier")?.lowerBound ?? suffix.endIndex
         return String(suffix[..<end])
     }
 }

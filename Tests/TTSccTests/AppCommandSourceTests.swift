@@ -77,6 +77,44 @@ final class AppCommandSourceTests: XCTestCase {
         )
     }
 
+    func testMainWorkspaceWindowHidesNativeTitleTextWithoutExtendingSidebarIntoTitlebar() throws {
+        let appSource = try appSource()
+        let contentSource = try contentViewSource()
+
+        XCTAssertFalse(
+            appSource.contains(".windowStyle(.hiddenTitleBar)"),
+            "The main workspace window should not use hiddenTitleBar because it lets the split-view sidebar extend behind the traffic-light controls."
+        )
+        XCTAssertTrue(
+            contentSource.contains("window?.titleVisibility = .hidden"),
+            "The main workspace window should hide only the native title text while keeping the system titlebar layout."
+        )
+        XCTAssertTrue(
+            contentSource.contains(".toolbar(removing: .title)"),
+            "The main workspace window should ask SwiftUI to remove the visible native title instead of relying only on an AppKit callback."
+        )
+        XCTAssertTrue(
+            contentSource.contains(".toolbar(removing: .sidebarToggle)"),
+            "The main workspace window should remove the default system sidebar toggle so only the app-positioned toggle remains visible."
+        )
+        XCTAssertTrue(
+            contentSource.contains("window?.toolbarStyle = .unifiedCompact"),
+            "The main workspace window should use a compact unified toolbar so the project title sits on the same row as the traffic-light controls."
+        )
+        XCTAssertTrue(
+            contentSource.contains("window?.styleMask.remove(.fullSizeContentView)"),
+            "The main workspace window should explicitly keep content below the titlebar instead of extending the split view into it."
+        )
+        XCTAssertTrue(
+            contentSource.contains("window?.titlebarAppearsTransparent = false"),
+            "The main workspace window should keep the titlebar as one continuous system strip above both sidebar and detail content."
+        )
+        XCTAssertFalse(
+            contentSource.contains("removeSystemSidebarToggle"),
+            "The workspace should remove the system sidebar toggle through SwiftUI instead of deleting it after SwiftUI inserts it."
+        )
+    }
+
     private func appSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

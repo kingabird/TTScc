@@ -34,8 +34,16 @@ final class ContentViewSourceTests: XCTestCase {
             "The active project workspace should be a separate surface."
         )
         XCTAssertTrue(
-            source.contains("showsProjectHeader: true"),
-            "The workspace should render project title and status in its own header."
+            source.contains("ProjectWorkspaceToolbarTitle(store: store)"),
+            "The workspace should render project title and status in the window toolbar."
+        )
+        XCTAssertFalse(
+            source.contains("showsProjectHeader"),
+            "ProjectWorkflowView should not keep the old embedded header switch now that the workspace header lives in the window toolbar."
+        )
+        XCTAssertFalse(
+            source.contains("showsSegmentBackButton"),
+            "ProjectWorkflowView should not keep the old segment-back-button switch now that the edit page no longer returns to import."
         )
     }
 
@@ -132,24 +140,122 @@ final class ContentViewSourceTests: XCTestCase {
         )
     }
 
-    func testWorkspaceHeaderOwnsGeneratePageActions() throws {
+    func testWorkspaceToolbarOwnsGeneratePageActions() throws {
         let source = try contentViewSource()
 
         XCTAssertTrue(
-            source.contains("private struct ProjectWorkspaceHeader"),
-            "The workspace should keep its own title header."
+            source.contains("private struct ProjectWorkspaceToolbarTitle"),
+            "The workspace should keep its project title in the window toolbar."
         )
         XCTAssertTrue(
             source.contains("Label(\"编辑分段\", systemImage: \"text.badge.plus\")"),
-            "The generate-page edit action should move into the workspace title header."
+            "The generate-page edit action should live in the workspace window toolbar."
         )
         XCTAssertTrue(
             source.contains("WorkspaceExportButton"),
-            "The generate-page export action should move into the workspace title header."
+            "The generate-page export action should live in the workspace window toolbar."
         )
         XCTAssertTrue(
             source.contains("AudioExportActions.exportFinalAudio"),
-            "The title header export menu should reuse shared export actions."
+            "The window toolbar export menu should reuse shared export actions."
+        )
+    }
+
+    func testWorkspaceHeaderUsesWindowToolbarInsteadOfContentInset() throws {
+        let source = try contentViewSource()
+
+        XCTAssertTrue(
+            source.contains(".toolbar {"),
+            "The workspace title and actions should use the macOS window toolbar so they sit with the window controls."
+        )
+        XCTAssertTrue(
+            source.contains("ToolbarItem(placement: .principal)"),
+            "The project title should sit centered in the window toolbar."
+        )
+        XCTAssertTrue(
+            source.contains("ToolbarItem(placement: .navigation)"),
+            "The workspace should place its sidebar toggle in the leading titlebar area next to the traffic-light controls."
+        )
+        XCTAssertTrue(
+            source.contains("Label(\"显示/隐藏参数栏\", systemImage: \"sidebar.left\")"),
+            "The generation parameter sidebar should use a single app-positioned toggle with the standard sidebar icon."
+        )
+        XCTAssertTrue(
+            source.contains("ToolbarItemGroup(placement: .primaryAction)"),
+            "The edit and export buttons should sit in the trailing titlebar action area."
+        )
+        XCTAssertFalse(
+            source.contains(".safeAreaInset(edge: .top, spacing: 0)"),
+            "The workspace title bar should not be simulated as content inset below the window controls."
+        )
+        XCTAssertTrue(
+            source.contains("ProjectWorkflowView(store: store)"),
+            "The workspace body should use a plain project workflow without legacy header or segment-back-button flags."
+        )
+        XCTAssertFalse(
+            source.contains("showsProjectHeader"),
+            "The workspace body should not preserve the old embedded project header option."
+        )
+        XCTAssertFalse(
+            source.contains("showsSegmentBackButton"),
+            "The workspace body should not preserve the old segment back button option."
+        )
+    }
+
+    func testWorkspaceToolbarTitleRemainsDraggable() throws {
+        let source = try contentViewSource()
+        let toolbarTitleSource = try sourceSection(
+            in: source,
+            from: "private struct ProjectWorkspaceToolbarTitle",
+            to: "private struct ProjectWorkspaceToolbarActions"
+        )
+
+        XCTAssertTrue(
+            toolbarTitleSource.contains("WindowDragGesture()"),
+            "The custom project title/status toolbar item should remain a drag region for moving the window."
+        )
+        XCTAssertTrue(
+            toolbarTitleSource.contains(".allowsWindowActivationEvents(true)"),
+            "Clicking and dragging the custom title/status toolbar item should activate and move a background window."
+        )
+    }
+
+    func testGenerateStepUsesSystemSidebarForParameters() throws {
+        let source = try contentViewSource()
+        let workspaceViewSource = try sourceSection(
+            in: source,
+            from: "private var workspaceView",
+            to: "private var workspaceContent"
+        )
+        let projectWorkflowSource = try sourceSection(
+            in: source,
+            from: "private struct ProjectWorkflowView",
+            to: "private struct ProjectWorkspaceToolbarTitle"
+        )
+
+        XCTAssertTrue(
+            source.contains("NavigationSplitView {"),
+            "The generation step should use a system split-view sidebar instead of a manual content column."
+        )
+        XCTAssertFalse(
+            source.contains("NavigationSplitView(columnVisibility:"),
+            "The titlebar button should not bypass the system sidebar animation by directly mutating column visibility."
+        )
+        XCTAssertTrue(
+            source.contains("GenerationParameterSidebarView(store: store)"),
+            "The left-side generation parameters should live in the split-view sidebar."
+        )
+        XCTAssertTrue(
+            source.contains("NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)"),
+            "The titlebar sidebar button should trigger the system sidebar toggle action so the split view keeps native behavior and animation."
+        )
+        XCTAssertFalse(
+            workspaceViewSource.contains(".toolbar(removing: .sidebarToggle)"),
+            "Removing the default sidebar toggle on the outer workspace view does not affect the inner NavigationSplitView that creates it."
+        )
+        XCTAssertTrue(
+            projectWorkflowSource.contains(".toolbar(removing: .sidebarToggle)"),
+            "The generation NavigationSplitView should remove its own default sidebar toggle so the custom leading toggle is not duplicated."
         )
     }
 
@@ -162,5 +268,11 @@ final class ContentViewSourceTests: XCTestCase {
         let sourceURL = packageRoot
             .appendingPathComponent("Sources/TTScc/Views/ContentView.swift")
         return try String(contentsOf: sourceURL, encoding: .utf8)
+    }
+
+    private func sourceSection(in source: String, from startMarker: String, to endMarker: String) throws -> String {
+        let start = try XCTUnwrap(source.range(of: startMarker)?.lowerBound)
+        let end = try XCTUnwrap(source.range(of: endMarker, range: start..<source.endIndex)?.lowerBound)
+        return String(source[start..<end])
     }
 }

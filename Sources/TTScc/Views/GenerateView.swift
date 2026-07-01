@@ -1,22 +1,6 @@
 import AppKit
 import SwiftUI
 
-private enum GenerationParameterTab: String, CaseIterable, Identifiable {
-    case common
-    case advanced
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .common:
-            "常用"
-        case .advanced:
-            "高级"
-        }
-    }
-}
-
 extension NSSound: PlayableAudio {
     var isAudioPlaying: Bool {
         isPlaying
@@ -41,14 +25,9 @@ extension NSSound: PlayableAudio {
 
 struct GenerateView: View {
     @Bindable var store: TaskStore
-    @State private var selectedParameterTab: GenerationParameterTab = .common
-    @State private var showVoiceLibrary = false
-    @State private var voiceLibraryStartsWithEditor = false
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
     @State private var isConfirmingRegenerateAll = false
-    @State private var voicePlaybackController = AudioPlaybackController()
-    @State private var isVoiceCardHovered = false
 
     private var canStart: Bool {
         !isRunning
@@ -75,34 +54,7 @@ struct GenerateView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                generationSettingsModule
-
-                GenerationProgressView(store: store, showsDiagnosticLogs: false)
-
-                if !store.generatedAudios.isEmpty {
-                    GeneratedAudioReviewView(
-                        store: store,
-                        pendingDeleteAudio: $pendingDeleteAudio,
-                        actionError: $actionError
-                    )
-
-                    synthesisStatusModule
-                }
-
-                if let actionError {
-                    Label(actionError, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .textSelection(.enabled)
-                }
-
-                DiagnosticLogView(store: store)
-
-                footerActions
-            }
-            .padding(24)
-        }
+        generationWorkspacePane
         .onChange(of: store.generationSettings) {
             store.saveCurrentProject()
         }
@@ -111,12 +63,6 @@ struct GenerateView: View {
         }
         .onAppear {
             store.refreshVoicePresets()
-        }
-        .onDisappear {
-            voicePlaybackController.stop()
-        }
-        .sheet(isPresented: $showVoiceLibrary) {
-            VoiceLibrarySheet(store: store, startsWithEditor: voiceLibraryStartsWithEditor)
         }
         .confirmationDialog(
             "重新生成全部音频？",
@@ -229,95 +175,55 @@ struct GenerateView: View {
         }
     }
 
-    private var generationSettingsModule: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("生成参数")
-                    .font(.headline)
-            }
-
-            parameterTabRow
-
-            switch selectedParameterTab {
-            case .common:
-                commonGenerationSettings
-            case .advanced:
-                AdvancedGenerationSettingsView(settings: $store.generationSettings)
+    private var generationWorkspacePane: some View {
+        Group {
+            if !hasGeneratedAudios && !isRunning {
+                emptyAudioGenerationState
+            } else {
+                activeAudioGenerationState
             }
         }
-        .padding(16)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
-        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var parameterTabRow: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Picker("参数标签", selection: $selectedParameterTab) {
-                ForEach(GenerationParameterTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
+    private var emptyAudioGenerationState: some View {
+        VStack(spacing: 16) {
+            GenerationProgressView(store: store, showsDiagnosticLogs: false)
+                .frame(maxWidth: 640)
+
+            footerActions
+                .frame(maxWidth: 640)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+    }
+
+    private var activeAudioGenerationState: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                GenerationProgressView(store: store, showsDiagnosticLogs: false)
+
+                if !store.generatedAudios.isEmpty {
+                    GeneratedAudioReviewView(
+                        store: store,
+                        pendingDeleteAudio: $pendingDeleteAudio,
+                        actionError: $actionError
+                    )
+
+                    synthesisStatusModule
                 }
+
+                if let actionError {
+                    Label(actionError, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+
+                DiagnosticLogView(store: store)
+
+                footerActions
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .fixedSize(horizontal: true, vertical: false)
-
-            Spacer()
-
-            Button {
-                store.resetGenerationParameters()
-            } label: {
-                Label("重置参数", systemImage: "arrow.counterclockwise")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var commonGenerationSettings: some View {
-        HStack(alignment: .top, spacing: 22) {
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
-                BoundedIntParameterRow(
-                    title: "段间静音",
-                    value: $store.splitSettings.silenceMilliseconds,
-                    range: 0...5000,
-                    step: 50,
-                    suffix: "毫秒"
-                )
-                BoundedDoubleParameterRow(
-                    title: "Temperature",
-                    value: $store.generationSettings.temperature,
-                    range: 0.1...2.0,
-                    step: 0.1,
-                    fractionDigits: 1
-                )
-                BoundedDoubleParameterRow(
-                    title: "Top-p",
-                    value: $store.generationSettings.topP,
-                    range: 0.1...1.0,
-                    step: 0.05,
-                    fractionDigits: 2
-                )
-                BoundedIntParameterRow(
-                    title: "Top-k",
-                    value: $store.generationSettings.topK,
-                    range: 1...100,
-                    step: 1
-                )
-                BoundedDoubleParameterRow(
-                    title: "Repetition penalty",
-                    value: $store.generationSettings.repetitionPenalty,
-                    range: 1.0...20.0,
-                    step: 0.5,
-                    fractionDigits: 1
-                )
-            }
-
-            Spacer(minLength: 12)
-
-            voicePresetPanel
-                .frame(width: 280)
+            .padding(24)
         }
     }
 
@@ -358,25 +264,160 @@ struct GenerateView: View {
         store.finalOutputPath == nil ? .secondary : .green
     }
 
+    private func chooseOutput() {
+        guard let url = FilePanel.saveWAV(defaultName: "ttscc-output.wav") else { return }
+        store.generationSettings.outputPath = url.path
+        store.saveCurrentProject()
+    }
+
+    private func deleteGeneratedAudio(_ audio: GeneratedAudio) {
+        do {
+            try store.deleteGeneratedAudio(audio.id)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+}
+
+struct GenerationParameterSidebarView: View {
+    @Bindable var store: TaskStore
+    @State private var isAdvancedParametersExpanded = false
+    @State private var showVoiceLibrary = false
+    @State private var voiceLibraryStartsWithEditor = false
+    @State private var voicePlaybackController = AudioPlaybackController()
+    @State private var isVoiceCardHovered = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                generationParameterHeader
+
+                Divider()
+
+                voiceParameterSection
+                commonParameterSection
+                advancedParameterSection
+            }
+            .padding(18)
+        }
+        .background(.regularMaterial)
+        .navigationTitle("生成参数")
+        .onAppear {
+            store.refreshVoicePresets()
+        }
+        .onDisappear {
+            voicePlaybackController.stop()
+        }
+        .sheet(isPresented: $showVoiceLibrary) {
+            VoiceLibrarySheet(store: store, startsWithEditor: voiceLibraryStartsWithEditor)
+        }
+    }
+
+    private var generationParameterHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("生成参数")
+                .font(.headline)
+
+            Spacer()
+
+            Button {
+                store.resetGenerationParameters()
+            } label: {
+                Label("重置参数", systemImage: "arrow.counterclockwise")
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private var voiceParameterSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("音色")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            voicePresetPanel
+        }
+    }
+
+    private var commonParameterSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("常用")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 10) {
+                BoundedIntParameterRow(
+                    title: "段间静音",
+                    value: $store.splitSettings.silenceMilliseconds,
+                    range: 0...5000,
+                    step: 50,
+                    suffix: "毫秒"
+                )
+                BoundedDoubleParameterRow(
+                    title: "Temperature",
+                    value: $store.generationSettings.temperature,
+                    range: 0.1...2.0,
+                    step: 0.1,
+                    fractionDigits: 1
+                )
+                BoundedDoubleParameterRow(
+                    title: "Top-p",
+                    value: $store.generationSettings.topP,
+                    range: 0.1...1.0,
+                    step: 0.05,
+                    fractionDigits: 2
+                )
+                BoundedIntParameterRow(
+                    title: "Top-k",
+                    value: $store.generationSettings.topK,
+                    range: 1...100,
+                    step: 1
+                )
+                BoundedDoubleParameterRow(
+                    title: "Repetition penalty",
+                    value: $store.generationSettings.repetitionPenalty,
+                    range: 1.0...20.0,
+                    step: 0.5,
+                    fractionDigits: 1
+                )
+            }
+        }
+    }
+
+    private var advancedParameterSection: some View {
+        DisclosureGroup(isExpanded: $isAdvancedParametersExpanded) {
+            AdvancedGenerationSettingsView(settings: $store.generationSettings)
+                .padding(.top, 8)
+        } label: {
+            HStack {
+                Text("高级")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+    }
+
     private var voicePresetPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
-                Image(systemName: currentVoiceAudioPath == nil ? "waveform.circle" : "checkmark.circle.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(currentVoiceAudioPath == nil ? Color.secondary : Color.green)
-
                 Spacer()
 
                 Button {
                     playCurrentVoice()
                 } label: {
-                    Image(systemName: "play.fill")
+                    Image(systemName: "play.circle")
                         .font(.system(size: 14, weight: .semibold))
                         .frame(width: 24, height: 24)
                 }
                 .buttonStyle(.borderless)
                 .disabled(currentVoiceAudioPath == nil)
                 .help("试听音色")
+                .opacity(isVoiceCardHovered || currentVoiceAudioPath != nil ? 1 : 0.75)
 
                 ActionPopoverButton(
                     title: "音色操作",
@@ -482,22 +523,6 @@ struct GenerateView: View {
               let sound = NSSound(contentsOfFile: path, byReference: true) else { return }
         voicePlaybackController.play(sound)
     }
-
-    private func chooseOutput() {
-        guard let url = FilePanel.saveWAV(defaultName: "ttscc-output.wav") else { return }
-        store.generationSettings.outputPath = url.path
-        store.saveCurrentProject()
-    }
-
-    private func deleteGeneratedAudio(_ audio: GeneratedAudio) {
-        do {
-            try store.deleteGeneratedAudio(audio.id)
-            actionError = nil
-        } catch {
-            actionError = error.localizedDescription
-        }
-    }
-
 }
 
 private struct GeneratedAudioReviewView: View {
@@ -1156,9 +1181,12 @@ private struct AdvancedGenerationSettingsView: View {
     @Binding var settings: GenerationSettings
 
     var body: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
-            GridRow {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text("运算设备")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Picker("运算设备", selection: $settings.device) {
                     Text("自动").tag("auto")
                     Text("MPS").tag("mps")
@@ -1167,7 +1195,7 @@ private struct AdvancedGenerationSettingsView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 260)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             BoundedIntParameterRow(
@@ -1203,14 +1231,16 @@ private struct AdvancedGenerationSettingsView: View {
     }
 
     private func optionalStringRow(_ title: String, value: Binding<String?>) -> some View {
-        GridRow {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             TextField(title, text: Binding(
                 get: { value.wrappedValue ?? "" },
                 set: { value.wrappedValue = $0.isEmpty ? nil : $0 }
             ))
             .textFieldStyle(.roundedBorder)
-            .frame(minWidth: 300)
         }
     }
 }
@@ -1222,6 +1252,8 @@ private struct BoundedDoubleParameterRow: View {
     let step: Double
     var fractionDigits: Int = 1
     var suffix: String?
+    @State private var isEditingValue = false
+    @FocusState private var isValueFieldFocused: Bool
 
     private var boundedValue: Binding<Double> {
         Binding(
@@ -1230,23 +1262,56 @@ private struct BoundedDoubleParameterRow: View {
         )
     }
 
+    private var formattedValue: String {
+        String(format: "%.\(fractionDigits)f", value)
+    }
+
     var body: some View {
-        GridRow {
-            Text(title)
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Stepper(value: boundedValue, in: range, step: step) {
-                    TextField(
-                        title,
-                        value: boundedValue,
-                        format: .number.precision(.fractionLength(fractionDigits))
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 96)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if isEditingValue {
+                        TextField(
+                            title,
+                            value: boundedValue,
+                            format: .number.precision(.fractionLength(fractionDigits))
+                        )
+                        .modifier(ParameterValueFieldModifier(width: suffix == nil ? 58 : 68))
+                        .focused($isValueFieldFocused)
+                        .onSubmit { isEditingValue = false }
+                    } else {
+                        Text(formattedValue)
+                            .modifier(ParameterValueTextModifier(width: suffix == nil ? 58 : 68))
+                            .contentShape(Rectangle())
+                            .onTapGesture { isEditingValue = true }
+                    }
+
+                    if let suffix {
+                        Text(suffix)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-                if let suffix {
-                    Text(suffix)
-                        .foregroundStyle(.secondary)
-                }
+            }
+
+            Slider(value: boundedValue, in: range, step: step)
+                .controlSize(.small)
+        }
+        .onChange(of: isEditingValue) { _, isEditing in
+            if isEditing {
+                isValueFieldFocused = true
+            }
+        }
+        .onChange(of: isValueFieldFocused) { _, isFocused in
+            if !isFocused {
+                isEditingValue = false
             }
         }
     }
@@ -1258,6 +1323,8 @@ private struct BoundedIntParameterRow: View {
     let range: ClosedRange<Int>
     let step: Int
     var suffix: String?
+    @State private var isEditingValue = false
+    @FocusState private var isValueFieldFocused: Bool
 
     private var boundedValue: Binding<Int> {
         Binding(
@@ -1266,20 +1333,100 @@ private struct BoundedIntParameterRow: View {
         )
     }
 
+    private var doubleRange: ClosedRange<Double> {
+        Double(range.lowerBound)...Double(range.upperBound)
+    }
+
+    private var sliderValue: Binding<Double> {
+        Binding(
+            get: { Double(value) },
+            set: { newValue in
+                let stepValue = max(Double(step), 1)
+                let lowerBound = Double(range.lowerBound)
+                let snappedValue = lowerBound + ((newValue - lowerBound) / stepValue).rounded() * stepValue
+                value = min(max(Int(snappedValue), range.lowerBound), range.upperBound)
+            }
+        )
+    }
+
+    private var formattedValue: String {
+        "\(value)"
+    }
+
     var body: some View {
-        GridRow {
-            Text(title)
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Stepper(value: boundedValue, in: range, step: step) {
-                    TextField(title, value: boundedValue, format: .number)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 96)
-                }
-                if let suffix {
-                    Text(suffix)
-                        .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 8)
+
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if isEditingValue {
+                        TextField(title, value: boundedValue, format: .number)
+                            .modifier(ParameterValueFieldModifier(width: suffix == nil ? 58 : 68))
+                            .focused($isValueFieldFocused)
+                            .onSubmit { isEditingValue = false }
+                    } else {
+                        Text(formattedValue)
+                            .modifier(ParameterValueTextModifier(width: suffix == nil ? 58 : 68))
+                            .contentShape(Rectangle())
+                            .onTapGesture { isEditingValue = true }
+                    }
+
+                    if let suffix {
+                        Text(suffix)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+
+            Slider(value: sliderValue, in: doubleRange, step: Double(step))
+                .controlSize(.small)
         }
+        .onChange(of: isEditingValue) { _, isEditing in
+            if isEditing {
+                isValueFieldFocused = true
+            }
+        }
+        .onChange(of: isValueFieldFocused) { _, isFocused in
+            if !isFocused {
+                isEditingValue = false
+            }
+        }
+    }
+}
+
+private struct ParameterValueFieldModifier: ViewModifier {
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(.caption.monospacedDigit())
+            .multilineTextAlignment(.trailing)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .frame(width: width)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            .overlay {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
+            }
+    }
+}
+
+private struct ParameterValueTextModifier: ViewModifier {
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.trailing)
+            .frame(width: width, alignment: .trailing)
     }
 }

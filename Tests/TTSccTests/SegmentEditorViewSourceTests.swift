@@ -20,6 +20,23 @@ final class SegmentEditorViewSourceTests: XCTestCase {
         )
     }
 
+    func testSegmentEditorDoesNotKeepLegacyPreviousButtonSwitch() throws {
+        let source = try segmentEditorViewSource()
+
+        XCTAssertFalse(
+            source.contains("showsPreviousButton"),
+            "SegmentEditorView should not keep the old optional previous button."
+        )
+        XCTAssertFalse(
+            source.contains("Text(\"上一步\")"),
+            "SegmentEditorView should not show the old import-step previous button."
+        )
+        XCTAssertFalse(
+            source.contains("store.selectedStep = .import"),
+            "SegmentEditorView should no longer navigate back to the import step from the workspace flow."
+        )
+    }
+
     private func segmentEditorViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

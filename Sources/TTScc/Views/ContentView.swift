@@ -51,6 +51,11 @@ struct ContentView: View {
                 store.selectedStep = .edit
             }
         }
+        .background(
+            WindowAccessor { window in
+                configureMainWindowChrome(window)
+            }
+        )
         .confirmationDialog(
             "关闭当前项目？",
             isPresented: Binding(
@@ -84,12 +89,38 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
     private var workspaceView: some View {
-        ProjectWorkflowView(
-            store: store,
-            showsSegmentBackButton: false,
-            showsProjectHeader: true
-        )
+        if #available(macOS 15.0, *) {
+            workspaceContent
+                .toolbar(removing: .title)
+        } else {
+            workspaceContent
+        }
+    }
+
+    private var workspaceContent: some View {
+        ProjectWorkflowView(store: store)
+            .toolbar {
+                if store.selectedStep == .generate {
+                    ToolbarItem(placement: .navigation) {
+                        Button {
+                            toggleSystemSidebar()
+                        } label: {
+                            Label("显示/隐藏参数栏", systemImage: "sidebar.left")
+                        }
+                        .help("显示/隐藏参数栏")
+                    }
+                }
+
+                ToolbarItem(placement: .principal) {
+                    ProjectWorkspaceToolbarTitle(store: store)
+                }
+
+                ToolbarItemGroup(placement: .primaryAction) {
+                    ProjectWorkspaceToolbarActions(store: store)
+                }
+            }
     }
 
     private var hasGeneratableSegments: Bool {
@@ -177,6 +208,10 @@ struct ContentView: View {
     private func rememberLastOpenedProject() {
         lastOpenedProjectID = store.currentProjectID.uuidString
     }
+
+    private func toggleSystemSidebar() {
+        NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
+    }
 }
 
 struct LauncherWindowView: View {
@@ -253,6 +288,13 @@ private struct WindowAccessor: NSViewRepresentable {
     }
 }
 
+private func configureMainWindowChrome(_ window: NSWindow?) {
+    window?.titleVisibility = .hidden
+    window?.toolbarStyle = .unifiedCompact
+    window?.styleMask.remove(.fullSizeContentView)
+    window?.titlebarAppearsTransparent = false
+}
+
 private struct LauncherContentView: View {
     @Bindable var store: TaskStore
     @Binding var selectedSection: SidebarSection
@@ -286,39 +328,49 @@ private struct LauncherContentView: View {
 
 private struct ProjectWorkflowView: View {
     @Bindable var store: TaskStore
-    let showsSegmentBackButton: Bool
-    let showsProjectHeader: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            if showsProjectHeader {
-                ProjectWorkspaceHeader(store: store)
-
-                Divider()
+        Group {
+            switch store.selectedStep {
+            case .import:
+                ImportView(store: store)
+            case .edit:
+                SegmentEditorView(store: store)
+            case .generate:
+                generateWorkflowView
             }
-
-            Group {
-                switch store.selectedStep {
-                case .import:
-                    ImportView(store: store)
-                case .edit:
-                    SegmentEditorView(store: store, showsPreviousButton: showsSegmentBackButton)
-                case .generate:
-                    GenerateView(store: store)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private var generateWorkflowView: some View {
+        if #available(macOS 15.0, *) {
+            generationSplitView
+                .toolbar(removing: .sidebarToggle)
+        } else {
+            generationSplitView
+        }
+    }
+
+    private var generationSplitView: some View {
+        NavigationSplitView {
+            GenerationParameterSidebarView(store: store)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
+        } detail: {
+            GenerateView(store: store)
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 }
 
-private struct ProjectWorkspaceHeader: View {
+private struct ProjectWorkspaceToolbarTitle: View {
     @Bindable var store: TaskStore
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(projectTitle)
-                .font(.title2.weight(.semibold))
+                .font(.headline.weight(.semibold))
                 .lineLimit(1)
 
             Text("·")
@@ -327,29 +379,8 @@ private struct ProjectWorkspaceHeader: View {
             Text(statusText)
                 .font(.callout.weight(.medium))
                 .foregroundStyle(statusColor)
-
-            Spacer()
-
-            if store.selectedStep == .generate {
-                if hasGeneratedOutput {
-                    Button {
-                        store.selectedStep = .edit
-                        store.saveCurrentProject()
-                    } label: {
-                        Label("编辑分段", systemImage: "text.badge.plus")
-                    }
-                    .buttonStyle(.borderless)
-                }
-
-                WorkspaceExportButton(store: store)
-            }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
-    }
-
-    private var hasGeneratedOutput: Bool {
-        !store.generatedAudios.isEmpty || store.finalOutputPath != nil
+        .modifier(WindowToolbarDragRegionModifier())
     }
 
     private var projectTitle: String {
@@ -396,6 +427,42 @@ private struct ProjectWorkspaceHeader: View {
         case .idle, .splitting:
             .secondary
         }
+    }
+}
+
+private struct WindowToolbarDragRegionModifier: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content
+                .gesture(WindowDragGesture())
+                .allowsWindowActivationEvents(true)
+        } else {
+            content
+        }
+    }
+}
+
+private struct ProjectWorkspaceToolbarActions: View {
+    @Bindable var store: TaskStore
+
+    var body: some View {
+        if store.selectedStep == .generate {
+            if hasGeneratedOutput {
+                Button {
+                    store.selectedStep = .edit
+                    store.saveCurrentProject()
+                } label: {
+                    Label("编辑分段", systemImage: "text.badge.plus")
+                }
+            }
+
+            WorkspaceExportButton(store: store)
+        }
+    }
+
+    private var hasGeneratedOutput: Bool {
+        !store.generatedAudios.isEmpty || store.finalOutputPath != nil
     }
 }
 
