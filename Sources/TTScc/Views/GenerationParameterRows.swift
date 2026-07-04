@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct AdvancedGenerationSettingsView: View {
@@ -7,7 +8,7 @@ struct AdvancedGenerationSettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("运算设备")
-                    .font(.caption)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
 
                 Picker("运算设备", selection: $settings.device) {
@@ -56,7 +57,7 @@ struct AdvancedGenerationSettingsView: View {
     private func optionalStringRow(_ title: String, value: Binding<String?>) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.caption)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             TextField(title, text: Binding(
@@ -93,7 +94,7 @@ struct BoundedDoubleParameterRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
@@ -108,6 +109,11 @@ struct BoundedDoubleParameterRow: View {
                         )
                         .modifier(ParameterValueFieldModifier(width: suffix == nil ? 58 : 68))
                         .focused($isValueFieldFocused)
+                        .background {
+                            ParameterValueOutsideClickMonitor(isEnabled: isEditingValue) {
+                                isEditingValue = false
+                            }
+                        }
                         .onSubmit { isEditingValue = false }
                     } else {
                         Text(formattedValue)
@@ -118,14 +124,13 @@ struct BoundedDoubleParameterRow: View {
 
                     if let suffix {
                         Text(suffix)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
 
-            Slider(value: boundedValue, in: range, step: step)
-                .controlSize(.small)
+            PlainParameterSlider(value: boundedValue, in: range, step: step)
         }
         .onChange(of: isEditingValue) { _, isEditing in
             if isEditing {
@@ -180,7 +185,7 @@ struct BoundedIntParameterRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
 
@@ -191,6 +196,11 @@ struct BoundedIntParameterRow: View {
                         TextField(title, value: boundedValue, format: .number)
                             .modifier(ParameterValueFieldModifier(width: suffix == nil ? 58 : 68))
                             .focused($isValueFieldFocused)
+                            .background {
+                                ParameterValueOutsideClickMonitor(isEnabled: isEditingValue) {
+                                    isEditingValue = false
+                                }
+                            }
                             .onSubmit { isEditingValue = false }
                     } else {
                         Text(formattedValue)
@@ -201,14 +211,13 @@ struct BoundedIntParameterRow: View {
 
                     if let suffix {
                         Text(suffix)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
 
-            Slider(value: sliderValue, in: doubleRange, step: Double(step))
-                .controlSize(.small)
+            PlainParameterSlider(value: sliderValue, in: doubleRange, step: Double(step))
         }
         .onChange(of: isEditingValue) { _, isEditing in
             if isEditing {
@@ -223,17 +232,160 @@ struct BoundedIntParameterRow: View {
     }
 }
 
+private struct PlainParameterSlider: NSViewRepresentable {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+
+    init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
+        _value = value
+        self.range = range
+        self.step = step
+    }
+
+    func makeNSView(context: Context) -> NSSlider {
+        let slider = NSSlider(
+            value: value,
+            minValue: range.lowerBound,
+            maxValue: range.upperBound,
+            target: context.coordinator,
+            action: #selector(Coordinator.valueChanged(_:))
+        )
+        configure(slider)
+        return slider
+    }
+
+    func updateNSView(_ slider: NSSlider, context: Context) {
+        context.coordinator.parent = self
+        configure(slider)
+        if abs(slider.doubleValue - value) > 0.000_001 {
+            slider.doubleValue = value
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    private func configure(_ slider: NSSlider) {
+        slider.minValue = range.lowerBound
+        slider.maxValue = range.upperBound
+        slider.controlSize = .small
+        slider.sliderType = .linear
+        slider.isContinuous = true
+        slider.numberOfTickMarks = 0
+        slider.allowsTickMarkValuesOnly = false
+    }
+
+    private func snappedValue(_ rawValue: Double) -> Double {
+        let clampedValue = min(max(rawValue, range.lowerBound), range.upperBound)
+        guard step > 0 else { return clampedValue }
+
+        let offset = clampedValue - range.lowerBound
+        let snappedOffset = (offset / step).rounded() * step
+        return min(max(range.lowerBound + snappedOffset, range.lowerBound), range.upperBound)
+    }
+
+    final class Coordinator: NSObject {
+        var parent: PlainParameterSlider
+
+        init(parent: PlainParameterSlider) {
+            self.parent = parent
+        }
+
+        @objc func valueChanged(_ sender: NSSlider) {
+            let newValue = parent.snappedValue(sender.doubleValue)
+            parent.value = newValue
+            if abs(sender.doubleValue - newValue) > 0.000_001 {
+                sender.doubleValue = newValue
+            }
+        }
+    }
+}
+
+private enum ParameterValueLayout {
+    static let height: CGFloat = 22
+}
+
+private struct ParameterValueOutsideClickMonitor: NSViewRepresentable {
+    let isEnabled: Bool
+    let onClickOutside: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        context.coordinator.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.view = view
+        if isEnabled {
+            context.coordinator.startMonitor()
+        } else {
+            context.coordinator.stopMonitor()
+        }
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.stopMonitor()
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    final class Coordinator {
+        var parent: ParameterValueOutsideClickMonitor
+        weak var view: NSView?
+        private var monitor: Any?
+
+        init(parent: ParameterValueOutsideClickMonitor) {
+            self.parent = parent
+        }
+
+        deinit {
+            stopMonitor()
+        }
+
+        func startMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let view, parent.isEnabled, event.window === view.window else {
+                    return event
+                }
+
+                let location = view.convert(event.locationInWindow, from: nil)
+                if !view.bounds.contains(location) {
+                    DispatchQueue.main.async {
+                        self.parent.onClickOutside()
+                    }
+                }
+
+                return event
+            }
+        }
+
+        func stopMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+    }
+}
+
 struct ParameterValueFieldModifier: ViewModifier {
     let width: CGFloat
 
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
-            .font(.caption.monospacedDigit())
+            .font(.callout.monospacedDigit())
             .multilineTextAlignment(.trailing)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .frame(width: width)
+            .frame(width: width, height: ParameterValueLayout.height, alignment: .trailing)
             .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
             .overlay {
                 RoundedRectangle(cornerRadius: 4)
@@ -247,9 +399,9 @@ struct ParameterValueTextModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.caption.monospacedDigit())
+            .font(.callout.monospacedDigit())
             .foregroundStyle(.primary)
             .multilineTextAlignment(.trailing)
-            .frame(width: width, alignment: .trailing)
+            .frame(width: width, height: ParameterValueLayout.height, alignment: .trailing)
     }
 }

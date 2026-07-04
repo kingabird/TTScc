@@ -83,7 +83,7 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
-    func testVoicePresetCardRemovesLeadingStatusIconAndUsesCirclePlayButton() throws {
+    func testVoicePresetCardUsesCompactActionCluster() throws {
         let source = try voicePresetPanelSource()
 
         XCTAssertFalse(
@@ -95,8 +95,24 @@ final class GenerateViewSourceTests: XCTestCase {
             "The voice preset card should not keep a separate leading selected-state icon."
         )
         XCTAssertTrue(
-            source.contains("Image(systemName: \"play.circle\")"),
-            "The voice preview action should use a circle icon like the secondary actions button."
+            source.contains("private var voiceActionCluster"),
+            "The voice preset card should group preview and secondary actions into one compact trailing control."
+        )
+        XCTAssertTrue(
+            source.contains("Capsule()"),
+            "The voice action cluster should read as one compact capsule instead of two separate loose buttons."
+        )
+        XCTAssertTrue(
+            source.contains("Image(systemName: \"play.fill\")"),
+            "The voice preview action should use a simple glyph inside the shared control cluster."
+        )
+        XCTAssertTrue(
+            source.contains("systemImage: \"ellipsis\""),
+            "The secondary voice action should use a simple glyph inside the shared control cluster."
+        )
+        XCTAssertTrue(
+            source.contains("Divider()\n                .frame(height: 16)"),
+            "The grouped voice controls should use a subtle separator between preview and more actions."
         )
     }
 
@@ -263,8 +279,8 @@ final class GenerateViewSourceTests: XCTestCase {
             "Advanced parameters should be collapsed by default in the parameter sidebar."
         )
         XCTAssertTrue(
-            source.contains("DisclosureGroup(isExpanded: $isAdvancedParametersExpanded)"),
-            "Advanced parameters should use a disclosure group so they can stay collapsed by default."
+            source.contains("if isAdvancedParametersExpanded"),
+            "Advanced parameters should only render their controls when the advanced section is expanded."
         )
     }
 
@@ -277,7 +293,11 @@ final class GenerateViewSourceTests: XCTestCase {
         )
         XCTAssertTrue(
             source.contains("Label(\"重置参数\", systemImage: \"arrow.counterclockwise\")"),
-            "The reset button should live on the same row as the generation parameter title."
+            "The reset button should keep an accessible label on the same row as the generation parameter title."
+        )
+        XCTAssertTrue(
+            source.contains(".labelStyle(.iconOnly)"),
+            "The reset button should render as an icon-only control in the sidebar header."
         )
         XCTAssertTrue(
             source.contains("Divider()"),
@@ -296,6 +316,14 @@ final class GenerateViewSourceTests: XCTestCase {
         let advancedSource = String(suffix[..<end])
 
         XCTAssertTrue(
+            advancedSource.contains("Button {"),
+            "The advanced section header should be a button so both the icon and text can toggle it."
+        )
+        XCTAssertTrue(
+            advancedSource.contains("isAdvancedParametersExpanded.toggle()"),
+            "Clicking the advanced row should expand or collapse the advanced controls."
+        )
+        XCTAssertTrue(
             advancedSource.contains("HStack"),
             "The advanced disclosure label should use a full-width row."
         )
@@ -306,6 +334,10 @@ final class GenerateViewSourceTests: XCTestCase {
         XCTAssertTrue(
             advancedSource.contains(".contentShape(Rectangle())"),
             "The advanced disclosure label should make the full row a click target."
+        )
+        XCTAssertTrue(
+            advancedSource.contains(".buttonStyle(.plain)"),
+            "The advanced row should keep the sidebar label styling while behaving as a button."
         )
     }
 
@@ -332,12 +364,12 @@ final class GenerateViewSourceTests: XCTestCase {
         let intRowSource = try boundedIntParameterRowSource()
 
         XCTAssertTrue(
-            doubleRowSource.contains("Slider(value: boundedValue, in: range, step: step)"),
-            "Double generation parameters should use compact inspector-style sliders instead of steppers."
+            doubleRowSource.contains("PlainParameterSlider(value: boundedValue, in: range, step: step)"),
+            "Double generation parameters should keep a compact draggable slider."
         )
         XCTAssertTrue(
-            intRowSource.contains("Slider(value: sliderValue, in: doubleRange, step: Double(step))"),
-            "Integer generation parameters should use compact inspector-style sliders instead of steppers."
+            intRowSource.contains("PlainParameterSlider(value: sliderValue, in: doubleRange, step: Double(step))"),
+            "Integer generation parameters should keep a compact draggable slider."
         )
         XCTAssertFalse(
             doubleRowSource.contains("Stepper("),
@@ -354,6 +386,14 @@ final class GenerateViewSourceTests: XCTestCase {
         XCTAssertTrue(
             source.contains(".modifier(ParameterValueFieldModifier(width:"),
             "Parameter rows should render the current value in a compact right-side value field."
+        )
+        XCTAssertTrue(
+            source.contains("slider.numberOfTickMarks = 0"),
+            "Parameter sliders should not show tick-mark decoration below the track."
+        )
+        XCTAssertTrue(
+            source.contains("slider.allowsTickMarkValuesOnly = false"),
+            "Parameter sliders should remain freely draggable instead of depending on visible tick marks."
         )
     }
 
@@ -392,6 +432,47 @@ final class GenerateViewSourceTests: XCTestCase {
         XCTAssertTrue(
             intRowSource.contains(".onTapGesture { isEditingValue = true }"),
             "Clicking the integer parameter value should switch it into editing mode."
+        )
+    }
+
+    func testBoundedParameterValueFieldsKeepStableHeightWhenEditing() throws {
+        let source = try generationParameterRowsSource()
+
+        XCTAssertTrue(
+            source.contains("private enum ParameterValueLayout"),
+            "Parameter value fields should share layout constants so text and editing states stay the same size."
+        )
+        XCTAssertTrue(
+            source.contains("static let height: CGFloat"),
+            "Parameter value fields should define one fixed height for both text and text-field states."
+        )
+        XCTAssertEqual(
+            source.components(separatedBy: "height: ParameterValueLayout.height").count - 1,
+            2,
+            "Both ParameterValueFieldModifier and ParameterValueTextModifier should apply the same fixed height to avoid row jumps when editing."
+        )
+    }
+
+    func testBoundedParameterValueFieldsDismissWhenClickingOutsideEditor() throws {
+        let source = try generationParameterRowsSource()
+        let doubleRowSource = try boundedDoubleParameterRowSource()
+        let intRowSource = try boundedIntParameterRowSource()
+
+        XCTAssertTrue(
+            source.contains("private struct ParameterValueOutsideClickMonitor: NSViewRepresentable"),
+            "Parameter value editing should use a narrow AppKit bridge to detect clicks outside the active value field."
+        )
+        XCTAssertTrue(
+            doubleRowSource.contains("ParameterValueOutsideClickMonitor(isEnabled: isEditingValue)"),
+            "Double parameter value fields should dismiss editing when the user clicks elsewhere."
+        )
+        XCTAssertTrue(
+            intRowSource.contains("ParameterValueOutsideClickMonitor(isEnabled: isEditingValue)"),
+            "Integer parameter value fields should dismiss editing when the user clicks elsewhere."
+        )
+        XCTAssertTrue(
+            source.contains("NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown])"),
+            "The outside-click monitor should observe local mouse clicks so non-focusable sidebar areas can close the editor."
         )
     }
 

@@ -12,9 +12,10 @@ struct GenerationParameterSidebarView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                generationParameterHeader
-
-                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    generationParameterHeader
+                    Divider()
+                }
 
                 voiceParameterSection
                 commonParameterSection
@@ -47,7 +48,9 @@ struct GenerationParameterSidebarView: View {
             } label: {
                 Label("重置参数", systemImage: "arrow.counterclockwise")
             }
+            .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
+            .help("重置参数")
         }
     }
 
@@ -107,68 +110,38 @@ struct GenerationParameterSidebarView: View {
     }
 
     private var advancedParameterSection: some View {
-        DisclosureGroup(isExpanded: $isAdvancedParametersExpanded) {
-            AdvancedGenerationSettingsView(settings: $store.generationSettings)
-                .padding(.top, 8)
-        } label: {
-            HStack {
-                Text("高级")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                isAdvancedParametersExpanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isAdvancedParametersExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 12)
 
-                Spacer()
+                    Text("高级")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            if isAdvancedParametersExpanded {
+                AdvancedGenerationSettingsView(settings: $store.generationSettings)
+                    .padding(.top, 2)
+            }
         }
     }
 
     private var voicePresetPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                Spacer()
-
-                Button {
-                    playCurrentVoice()
-                } label: {
-                    Image(systemName: "play.circle")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 24, height: 24)
-                }
-                .buttonStyle(.borderless)
-                .disabled(currentVoiceAudioPath == nil)
-                .help("试听音色")
-                .opacity(isVoiceCardHovered || currentVoiceAudioPath != nil ? 1 : 0.75)
-
-                ActionPopoverButton(
-                    title: "音色操作",
-                    systemImage: "ellipsis.circle",
-                    showsTitle: false,
-                    items: [
-                        ActionPopoverItem(
-                            id: "select-voice-preset",
-                            title: "选择音色",
-                            systemImage: "rectangle.grid.2x2",
-                            action: openVoiceLibrary
-                        ),
-                        ActionPopoverItem(
-                            id: "clear-selected-voice",
-                            title: "清除选择",
-                            systemImage: "xmark.circle",
-                            isDisabled: currentVoiceAudioPath == nil,
-                            action: {
-                                store.clearSelectedVoicePreset()
-                                voicePlaybackController.stop()
-                            }
-                        )
-                    ]
-                )
-                .help("音色操作")
-                .opacity(isVoiceCardHovered || currentVoiceAudioPath != nil ? 1 : 0.75)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(currentVoiceTitle)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text(currentVoiceDetail)
                     .font(.caption)
@@ -176,9 +149,14 @@ struct GenerationParameterSidebarView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+
+            Spacer(minLength: 8)
+
+            voiceActionCluster
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay {
@@ -189,6 +167,60 @@ struct GenerationParameterSidebarView: View {
         .onTapGesture {
             openVoiceLibrary()
         }
+    }
+
+    private var voiceActionCluster: some View {
+        HStack(spacing: 0) {
+            Button {
+                playCurrentVoice()
+            } label: {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 26, height: 24)
+            }
+            .disabled(currentVoiceAudioPath == nil)
+            .help("试听音色")
+
+            Divider()
+                .frame(height: 16)
+
+            ActionPopoverButton(
+                title: "音色操作",
+                systemImage: "ellipsis",
+                showsTitle: false,
+                items: [
+                    ActionPopoverItem(
+                        id: "select-voice-preset",
+                        title: "选择音色",
+                        systemImage: "rectangle.grid.2x2",
+                        action: openVoiceLibrary
+                    ),
+                    ActionPopoverItem(
+                        id: "clear-selected-voice",
+                        title: "清除选择",
+                        systemImage: "xmark.circle",
+                        isDisabled: currentVoiceAudioPath == nil,
+                        action: {
+                            store.clearSelectedVoicePreset()
+                            voicePlaybackController.stop()
+                        }
+                    )
+                ]
+            )
+            .frame(width: 26, height: 24)
+            .help("音色操作")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
+        .background(Color.secondary.opacity(0.08), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.secondary.opacity(isVoiceCardHovered ? 0.24 : 0.16), lineWidth: 1)
+        }
+        .opacity(isVoiceCardHovered || currentVoiceAudioPath != nil ? 1 : 0.78)
+        .fixedSize()
     }
 
     private var currentVoicePreset: VoicePreset? {
