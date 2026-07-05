@@ -115,7 +115,7 @@ final class AppCommandSourceTests: XCTestCase {
         )
         XCTAssertFalse(
             contentSource.contains("removeSystemSidebarToggle"),
-            "The workspace should remove the system sidebar toggle through SwiftUI instead of deleting it after SwiftUI inserts it."
+            "The workspace should remove the system sidebar toggle through SwiftUI on the split-view sidebar content instead of deleting it after SwiftUI inserts it."
         )
     }
 

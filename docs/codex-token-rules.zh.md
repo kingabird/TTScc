@@ -19,7 +19,17 @@
 
 ## 验证
 
-默认验证命令：
+采用分层验证，开发中优先跑能覆盖本次改动的最窄测试，不要每次小改都默认跑全量。
+
+- 按改动类型选择验证：
+  - 纯文档或注释：只检查 `git diff`，不跑测试。
+  - Swift UI 视图样式、布局或源码结构：跑相关 `*SourceTests` 或对应 `swift test --filter ...`；窗口 chrome、toolbar、sidebar 相关改动可补跑 `script/build_and_run.sh --verify`。
+  - Swift 状态、Store、Service、模型或持久化：跑对应单元测试；影响范围不清时补跑完整 `swift test`。
+  - 生成参数、后端 payload、Python 后端脚本或音频路径：跑相关 Swift 测试，并跑 `python3 -m pytest BackendTests/test_ttscc_backend.py -q`。
+  - 跨 Swift UI、Store、Service、backend 任意多层的改动：优先跑覆盖各层的相关测试，收尾前跑完整验证。
+- 连续修错、根因不确定、跨模块影响、提交前或最终汇报前：跑完整验证。
+
+完整验证命令：
 
 ```bash
 script/build_and_run.sh --verify
@@ -29,6 +39,7 @@ python3 -m pytest BackendTests/test_ttscc_backend.py -q
 
 - 成功时只汇报命令和结果数量。
 - 失败时汇报命令、退出码、失败段和相关文件。
+- 最终汇报必须说明本次实际验证范围；如果没有跑完整验证，说明原因，例如“纯文档改动，仅检查 diff”或“只改 UI 源码结构，跑了相关 SourceTests，未跑后端测试”。
 - GUI 行为默认由用户人工确认，不使用 Computer Use。
 - 涉及 UI 的最终汇报使用 `GUI manual check: pending`，不要写 `GUI verified`。
 

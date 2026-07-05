@@ -79,13 +79,9 @@
 - 音频试听互斥播放：`Tests/TTSccTests/AudioPlaybackControllerTests.swift`
 - 后端脚本：`BackendTests/test_ttscc_backend.py`
 
-## 默认验证
+## 验证策略
 
-```bash
-script/build_and_run.sh --verify
-swift test
-python3 -m pytest BackendTests/test_ttscc_backend.py -q
-```
+按 `docs/codex-token-rules.zh.md` 的“验证”小节执行。完整验证命令也以该文档为准。
 
 GUI 默认不远程验证。涉及界面行为时，最终写 `GUI manual check: pending`。
 

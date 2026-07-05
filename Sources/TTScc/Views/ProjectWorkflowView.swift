@@ -19,21 +19,27 @@ struct ProjectWorkflowView: View {
 
     @ViewBuilder
     private var generateWorkflowView: some View {
-        if #available(macOS 15.0, *) {
-            generationSplitView
-                .toolbar(removing: .sidebarToggle)
-        } else {
-            generationSplitView
-        }
+        generationSplitView
     }
 
     private var generationSplitView: some View {
         NavigationSplitView {
-            GenerationParameterSidebarView(store: store)
-                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
+            generationParameterSidebar
         } detail: {
             GenerateView(store: store)
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    @ViewBuilder
+    private var generationParameterSidebar: some View {
+        if #available(macOS 15.0, *) {
+            GenerationParameterSidebarView(store: store)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
+                .toolbar(removing: .sidebarToggle)
+        } else {
+            GenerationParameterSidebarView(store: store)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
+        }
     }
 }

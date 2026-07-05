@@ -37,10 +37,7 @@
 ## 默认流程
 
 - 默认不要使用 Computer Use 做 GUI 验证。只做脚本验证，GUI 行为交给用户人工确认。
-- 默认验证命令：
-  - `script/build_and_run.sh --verify`
-  - `swift test`
-  - `python3 -m pytest BackendTests/test_ttscc_backend.py -q`
+- 验证策略以 `docs/codex-token-rules.zh.md` 的“验证”小节为准；开发中优先窄测试，完整验证按该文档触发条件执行。
 - 提交或汇报完成前，检查 `git status --short --untracked-files=all`、`git diff --stat` 和自己修改文件的关键 diff。
 - 不要删除或回滚用户已有改动，除非用户明确要求。
 

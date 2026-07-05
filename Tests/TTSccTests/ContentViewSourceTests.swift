@@ -257,6 +257,21 @@ final class ContentViewSourceTests: XCTestCase {
             projectWorkflowSource.contains(".toolbar(removing: .sidebarToggle)"),
             "The generation NavigationSplitView should remove its own default sidebar toggle so the custom leading toggle is not duplicated."
         )
+        XCTAssertTrue(
+            projectWorkflowSource.contains("""
+            GenerationParameterSidebarView(store: store)
+                            .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
+                            .toolbar(removing: .sidebarToggle)
+            """),
+            "SwiftUI only removes the default split-view sidebar toggle when the removal is attached to the sidebar content view."
+        )
+        XCTAssertFalse(
+            projectWorkflowSource.contains("""
+            generationSplitView
+                            .toolbar(removing: .sidebarToggle)
+            """),
+            "Wrapping the whole NavigationSplitView with toolbar removal can leave the inner system sidebar toggle visible at runtime."
+        )
     }
 
     private func contentViewSource() throws -> String {
