@@ -4,6 +4,7 @@ struct LauncherContentView: View {
     @Bindable var store: TaskStore
     @Binding var selectedSection: SidebarSection
     var didOpenProject: () -> Void
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         NavigationSplitView {
@@ -29,6 +30,7 @@ struct LauncherContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(palette.windowBackground)
         }
     }
 }

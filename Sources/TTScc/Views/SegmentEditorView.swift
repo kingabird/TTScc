@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SegmentEditorView: View {
     @Bindable var store: TaskStore
+    @Environment(\.themePalette) private var palette
 
     private var nonEmptySegmentCount: Int {
         store.segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count
@@ -36,7 +37,7 @@ struct SegmentEditorView: View {
                     .padding(.vertical, 2)
                 }
                 .scrollIndicators(.visible)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
             }
 
             HStack {
@@ -62,6 +63,7 @@ private struct SegmentRow: View {
     @Bindable var store: TaskStore
     let segment: Segment
     let ordinal: Int
+    @Environment(\.themePalette) private var palette
     @State private var isHovered = false
 
     private var textBinding: Binding<String> {
@@ -89,18 +91,18 @@ private struct SegmentRow: View {
         HStack(alignment: .top, spacing: 12) {
             Text(String(format: "%02d", ordinal))
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(trimmedTextIsEmpty ? .secondary : Color.accentColor)
+                .foregroundStyle(trimmedTextIsEmpty ? palette.textSecondary : palette.accent)
                 .frame(width: 34, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(trimmedTextIsEmpty ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.12))
+                        .fill(trimmedTextIsEmpty ? palette.surfaceMuted : palette.accentSoft)
                 )
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Label(trimmedTextIsEmpty ? "空分段" : "分段文本", systemImage: trimmedTextIsEmpty ? "exclamationmark.circle" : "text.alignleft")
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(trimmedTextIsEmpty ? .orange : .secondary)
+                        .foregroundStyle(trimmedTextIsEmpty ? palette.statusWarning : palette.textSecondary)
 
                     Text("\(characterCount) 字")
                         .font(.caption.monospacedDigit())
@@ -131,21 +133,21 @@ private struct SegmentRow: View {
                     .scrollContentBackground(.hidden)
                     .padding(8)
                     .frame(minHeight: 86)
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 7))
                     .overlay {
                         RoundedRectangle(cornerRadius: 7)
-                            .stroke(trimmedTextIsEmpty ? Color.orange.opacity(0.35) : Color.secondary.opacity(0.18), lineWidth: 1)
+                            .stroke(trimmedTextIsEmpty ? palette.statusWarning.opacity(0.55) : palette.border, lineWidth: 1)
                     }
             }
         }
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(palette.surface)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(isHovered ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.14), lineWidth: 1)
+                .stroke(isHovered ? palette.borderStrong : palette.border, lineWidth: 1)
         }
         .padding(.horizontal, 2)
         .onHover { isHovered = $0 }

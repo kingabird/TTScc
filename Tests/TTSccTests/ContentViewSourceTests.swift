@@ -302,6 +302,17 @@ final class ContentViewSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("Label(\"恢复默认\", systemImage: \"arrow.counterclockwise\")"))
     }
 
+    func testLauncherAndBackendSettingsUseThemePalette() throws {
+        let source = try contentViewSource()
+
+        XCTAssertTrue(source.contains("@Environment(\\.themePalette) private var palette"))
+        XCTAssertTrue(source.contains("palette.windowBackground"))
+        XCTAssertTrue(source.contains("palette.surface"))
+        XCTAssertTrue(source.contains("palette.border"))
+        XCTAssertTrue(source.contains("palette.accent"))
+        XCTAssertTrue(source.contains("palette.statusError"))
+    }
+
     private func contentViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

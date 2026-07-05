@@ -40,6 +40,16 @@ final class ImportViewSourceTests: XCTestCase {
         )
     }
 
+    func testImportViewUsesThemePaletteForPrimarySurfaces() throws {
+        let source = try importViewSource()
+
+        XCTAssertTrue(source.contains("@Environment(\\.themePalette) private var palette"))
+        XCTAssertTrue(source.contains("palette.surface"))
+        XCTAssertTrue(source.contains("palette.border"))
+        XCTAssertTrue(source.contains("palette.accent"))
+        XCTAssertTrue(source.contains("palette.statusError"))
+    }
+
     private func importViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BackendSettingsView: View {
     @Bindable var store: TaskStore
+    @Environment(\.themePalette) private var palette
     @State private var draftRootPath = ""
     @State private var draftModelDirectoryPath = ""
     @State private var checks: [BackendSettingsCheck] = []
@@ -77,10 +78,10 @@ struct BackendSettingsView: View {
                     }
                 }
                 .padding(16)
-                .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                        .stroke(palette.border, lineWidth: 1)
                 }
 
                 if !checks.isEmpty {
@@ -101,15 +102,15 @@ struct BackendSettingsView: View {
                                 }
                             } icon: {
                                 Image(systemName: check.isPassing ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .foregroundStyle(check.isPassing ? Color.green : Color.red)
+                                    .foregroundStyle(check.isPassing ? palette.statusSuccess : palette.statusError)
                             }
                         }
                     }
                     .padding(16)
-                    .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                    .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                            .stroke(palette.border, lineWidth: 1)
                     }
                 }
 
@@ -117,6 +118,7 @@ struct BackendSettingsView: View {
             }
             .padding(24)
         }
+        .background(palette.windowBackground)
         .onAppear {
             draftRootPath = store.backendSettings.indexTTSRootPath
             draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""

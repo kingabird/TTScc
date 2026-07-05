@@ -49,9 +49,19 @@ final class SegmentEditorViewSourceTests: XCTestCase {
             "Segment rows should not change action opacity on hover."
         )
         XCTAssertTrue(
-            source.contains(".stroke(isHovered ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.14), lineWidth: 1)"),
-            "Segment rows should keep hover feedback limited to the outer border."
+            source.contains(".stroke(isHovered ? palette.borderStrong : palette.border, lineWidth: 1)"),
+            "Segment rows should keep hover feedback limited to the outer border through theme tokens."
         )
+    }
+
+    func testSegmentEditorUsesThemePaletteForCards() throws {
+        let source = try segmentEditorViewSource()
+
+        XCTAssertTrue(source.contains("@Environment(\\.themePalette) private var palette"))
+        XCTAssertTrue(source.contains("palette.surface"))
+        XCTAssertTrue(source.contains("palette.border"))
+        XCTAssertTrue(source.contains("palette.accent"))
+        XCTAssertTrue(source.contains("palette.statusWarning"))
     }
 
     private func segmentEditorViewSource() throws -> String {

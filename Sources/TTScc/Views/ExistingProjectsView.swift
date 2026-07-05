@@ -3,6 +3,7 @@ import SwiftUI
 struct ExistingProjectsView: View {
     @Bindable var store: TaskStore
     var didOpenProject: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var errorMessage: String?
     @State private var pendingDeleteProject: SavedProject?
     @State private var pendingOpenProject: SavedProject?
@@ -26,7 +27,7 @@ struct ExistingProjectsView: View {
 
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
                     .textSelection(.enabled)
             }
 
@@ -155,6 +156,7 @@ private struct ProjectListRow: View {
     let project: SavedProject
     var openAction: () -> Void
     var deleteAction: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var isHovered = false
 
     var body: some View {
@@ -171,7 +173,7 @@ private struct ProjectListRow: View {
                         HStack(spacing: 8) {
                             Text(project.title)
                                 .font(.headline)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
 
                             Text(phaseText(for: project.snapshot.phase))
@@ -206,11 +208,11 @@ private struct ProjectListRow: View {
         .padding(.vertical, 11)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isHovered ? Color.accentColor.opacity(0.10) : Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                .fill(isHovered ? palette.accentSoft : palette.surfaceMuted)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(isHovered ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06), lineWidth: 1)
+                .stroke(isHovered ? palette.borderStrong : palette.border, lineWidth: 1)
         }
         .onHover { isHovered = $0 }
     }
@@ -243,15 +245,15 @@ private struct ProjectListRow: View {
     private func phaseColor(for phase: GenerationPhase) -> Color {
         switch phase {
         case .completed:
-            .green
+            palette.statusSuccess
         case .failed:
-            .red
+            palette.statusError
         case .cancelled:
-            .orange
+            palette.statusWarning
         case .generatingSegments, .awaitingConcat, .concatenating:
-            .accentColor
+            palette.accent
         case .idle, .splitting:
-            .secondary
+            palette.textSecondary
         }
     }
 

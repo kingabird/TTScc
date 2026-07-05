@@ -79,6 +79,7 @@ private struct ImportForm: View {
     let phaseErrorMessage: String?
     let nextAction: () -> Void
     let changeAction: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var isDropTargeted = false
     @State private var importError: String?
 
@@ -111,17 +112,17 @@ private struct ImportForm: View {
 
             if !rangeIsValid {
                 Label("最多字符必须大于或等于最少字符。", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
             }
 
             if let importError {
                 Label(importError, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
             }
 
             if let phaseErrorMessage {
                 Label(phaseErrorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
             }
 
             HStack {
@@ -140,6 +141,7 @@ private struct ImportForm: View {
         .onChange(of: splitSettings) {
             changeAction()
         }
+        .background(palette.windowBackground)
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
@@ -205,13 +207,14 @@ private struct FileDropZone: View {
     let hasText: Bool
     let isTargeted: Bool
     let openTextFile: () -> Void
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Button(action: openTextFile) {
             VStack(spacing: 12) {
                 Image(systemName: hasText ? "doc.text.fill" : "arrow.down.doc")
                     .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+                    .foregroundStyle(isTargeted ? palette.accent : palette.textSecondary)
 
                 VStack(spacing: 5) {
                     Text(hasText ? "替换文本文件" : "拖拽文本文件到这里")
@@ -228,12 +231,12 @@ private struct FileDropZone: View {
         .buttonStyle(.plain)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                .fill(isTargeted ? palette.accentSoft : palette.surfaceMuted)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(
-                    isTargeted ? Color.accentColor : Color.secondary.opacity(0.26),
+                    isTargeted ? palette.accent : palette.border,
                     style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: [7, 6])
                 )
         }
@@ -242,6 +245,7 @@ private struct FileDropZone: View {
 
 private struct SeparatorLabel: View {
     let title: String
+    @Environment(\.themePalette) private var palette
 
     init(_ title: String) {
         self.title = title
@@ -250,13 +254,13 @@ private struct SeparatorLabel: View {
     var body: some View {
         HStack(spacing: 12) {
             Rectangle()
-                .fill(Color.secondary.opacity(0.18))
+                .fill(palette.border)
                 .frame(height: 1)
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
             Rectangle()
-                .fill(Color.secondary.opacity(0.18))
+                .fill(palette.border)
                 .frame(height: 1)
         }
     }
@@ -265,6 +269,7 @@ private struct SeparatorLabel: View {
 private struct SourceTextEditor: View {
     @Binding var text: String
     let statistics: TextStatistics
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
@@ -274,10 +279,10 @@ private struct SourceTextEditor: View {
                     .scrollContentBackground(.hidden)
                     .padding(12)
                     .frame(minHeight: 210)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
                     .overlay {
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                            .stroke(palette.border, lineWidth: 1)
                     }
 
                 if text.isEmpty {
@@ -299,6 +304,7 @@ private struct SourceTextEditor: View {
 
 private struct SplitSettingsPanel: View {
     @Binding var settings: SplitSettings
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -311,10 +317,10 @@ private struct SplitSettingsPanel: View {
             Spacer()
         }
         .padding(14)
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+        .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.12), lineWidth: 1)
+                .stroke(palette.border, lineWidth: 1)
         }
     }
 
