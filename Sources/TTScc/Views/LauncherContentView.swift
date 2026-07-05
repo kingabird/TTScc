@@ -24,6 +24,8 @@ struct LauncherContentView: View {
                     ExistingProjectsView(store: store, didOpenProject: didOpenProject)
                 case .backendSettings:
                     BackendSettingsView(store: store)
+                case .appearance:
+                    AppearanceSettingsView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,6 +37,7 @@ enum SidebarSection: String, CaseIterable {
     case importText
     case existingProjects
     case backendSettings
+    case appearance
 }
 
 private extension SidebarSection {
@@ -46,6 +49,8 @@ private extension SidebarSection {
             "已有项目"
         case .backendSettings:
             "后端设置"
+        case .appearance:
+            "外观"
         }
     }
 
@@ -57,6 +62,8 @@ private extension SidebarSection {
             "tray.full"
         case .backendSettings:
             "gearshape"
+        case .appearance:
+            "paintpalette"
         }
     }
 }

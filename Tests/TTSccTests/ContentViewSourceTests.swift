@@ -283,6 +283,25 @@ final class ContentViewSourceTests: XCTestCase {
         )
     }
 
+    func testLauncherSidebarIncludesAppearanceSettings() throws {
+        let source = try contentViewSource()
+
+        XCTAssertTrue(source.contains("case appearance"))
+        XCTAssertTrue(source.contains("AppearanceSettingsView()"))
+        XCTAssertTrue(source.contains("\"外观\""))
+        XCTAssertTrue(source.contains("\"paintpalette\""))
+    }
+
+    func testAppearanceSettingsViewOffersThemeAndModeControls() throws {
+        let source = try sourceFile("Sources/TTScc/Views/AppearanceSettingsView.swift")
+
+        XCTAssertTrue(source.contains("struct AppearanceSettingsView: View"))
+        XCTAssertTrue(source.contains("ForEach(AppTheme.allCases)"))
+        XCTAssertTrue(source.contains("Picker(\"模式\""))
+        XCTAssertTrue(source.contains("ForEach(AppAppearanceMode.allCases)"))
+        XCTAssertTrue(source.contains("Label(\"恢复默认\", systemImage: \"arrow.counterclockwise\")"))
+    }
+
     private func contentViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL
@@ -304,6 +323,15 @@ final class ContentViewSourceTests: XCTestCase {
             return try String(contentsOf: sourceURL, encoding: .utf8)
         }
         .joined(separator: "\n")
+    }
+
+    private func sourceFile(_ path: String) throws -> String {
+        let testFileURL = URL(fileURLWithPath: #filePath)
+        let packageRoot = testFileURL
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        return try String(contentsOf: packageRoot.appendingPathComponent(path), encoding: .utf8)
     }
 
     private func sourceSection(in source: String, from startMarker: String, to endMarker: String) throws -> String {
