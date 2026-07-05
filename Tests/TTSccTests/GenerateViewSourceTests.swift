@@ -254,12 +254,12 @@ final class GenerateViewSourceTests: XCTestCase {
         let source = try audioWaveformViewSource()
 
         XCTAssertTrue(
-            source.contains("Color.secondary.opacity(0.24)"),
-            "Waveform bars should default to a gray base color instead of the app accent color."
+            source.contains("palette.waveformBase"),
+            "Waveform bars should use the theme waveform base token instead of the app accent color."
         )
         XCTAssertTrue(
-            source.contains("Color.secondary.opacity(0.48)"),
-            "Waveform playback progress should use a stronger gray fill."
+            source.contains("palette.waveformPlayed"),
+            "Waveform playback progress should use the theme waveform played token."
         )
         XCTAssertFalse(
             source.contains("Color.accentColor"),

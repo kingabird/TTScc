@@ -1,6 +1,6 @@
 # TTScc 当前状态
 
-更新日期：2026-07-01
+更新日期：2026-07-05
 
 ## 工作区
 
@@ -24,6 +24,7 @@
 - Emotion weight 有默认值，但只有填写 Emotion audio/text/vector 任一情绪来源时才会传给后端。
 - 运算设备默认“自动”，自动时不向 `indextts.cli_v2` 传 `--device`，由 IndexTTS 自动选择 CUDA/XPU/MPS/CPU；高级标签可手动指定 MPS、CPU 或 CUDA。
 - 侧边栏“后端设置”配置 IndexTTS 目录和模型目录；Python 路径由 IndexTTS 目录自动推导，模型目录留空时使用 `<IndexTTS 目录>/checkpoints`。
+- 入口 sidebar 提供“外观”设置，可在“原生青绿”“暖纸面”“暗色 Studio”三套主题间切换，并可选择跟随系统、浅色或深色模式；主题偏好是本机 app 设置，不写入项目快照。
 - 工作台使用一整条 unified 系统窗口 toolbar 承载项目标题、状态、返回编辑分段和导出入口，并比入口页保留更高的标题栏空间；主窗口通过 SwiftUI toolbar title removal 隐藏原生标题文字但保留系统标题栏布局，使用透明标题栏背景、隐藏窗口 toolbar 背景并移除 full-size content view，避免左侧生成参数 sidebar 延伸到窗口控制按钮区域，使标题/状态与窗口控制按钮处于同一行，左侧 sidebar 和右侧内容从标题栏下方同线开始。生成参数 sidebar 的默认系统按钮由 SwiftUI toolbar removal 移除，只保留应用放在窗口控制按钮旁边的单个 sidebar toggle。项目标题和状态居中显示，并作为窗口拖拽区域支持后台窗口点击后直接拖动；编辑分段和导出按钮位于最右侧。toolbar 导出 Popover 和应用 File 菜单都支持导出合成、导出所选和导出全部，生成页右下角只保留合成/重新生成等当前阶段动作。
 - 生成页进度区只显示阶段和进度；已生成音频列表下方显示合成状态，区分未合成音频和已合成音频。
 - 已有项目若包含已生成分段音频或最终合成音频，从项目列表或最近项目菜单打开后直接进入生成页；未生成音频的项目仍进入分段编辑页。打开其他项目或从导入文本创建新项目时，若当前项目有内容会先确认；正在生成时确认文案提示会取消当前任务。
@@ -41,6 +42,7 @@
 ## 架构摘要
 
 - `ContentView` 只保留主窗口入口/工作台状态切换和 App 菜单命令路由；入口窗口、入口 sidebar、工作台框架、toolbar、后端设置和已有项目列表已拆为独立 SwiftUI 视图文件。
+- `AppTheme` 和 `ThemeEnvironment` 提供全局语义色板；`TTSccApp` 通过 `AppStorage` 保存主题和明暗模式，并把 `ThemePalette` 注入两个窗口根视图。
 - `TaskStore` 是根状态和动作入口，连接 UI、持久化、拆分和生成。
 - `ProjectLibraryStore` 保存项目快照，供“已有项目”列表恢复；当前不再维护独立 `recent-task.json`。
 - `VoicePresetStore` 保存音色元数据，并管理 `Application Support/TTScc/voices` 下的音频文件。
@@ -52,6 +54,7 @@
 ## 常改文件
 
 - 入口与工作台框架：`Sources/TTScc/Views/ContentView.swift`、`Sources/TTScc/Views/LauncherWindowView.swift`、`Sources/TTScc/Views/LauncherContentView.swift`、`Sources/TTScc/Views/ProjectWorkflowView.swift`、`Sources/TTScc/Views/ProjectWorkspaceToolbar.swift`、`Sources/TTScc/Views/WindowAccessor.swift`
+- 外观主题：`Sources/TTScc/Models/AppTheme.swift`、`Sources/TTScc/Support/ThemeEnvironment.swift`、`Sources/TTScc/Views/AppearanceSettingsView.swift`
 - 导入体验：`Sources/TTScc/Views/ImportView.swift`、`Sources/TTScc/Services/TextFileImporter.swift`
 - 分段逻辑：`Sources/TTScc/Services/TextSplitter.swift`、`Sources/TTScc/Views/SegmentEditorView.swift`
 - 生成流程：`Sources/TTScc/Views/GenerateView.swift`、`Sources/TTScc/Views/GenerationParameterSidebarView.swift`、`Sources/TTScc/Views/GeneratedAudioReviewView.swift`、`Sources/TTScc/Views/GenerationParameterRows.swift`、`Sources/TTScc/Views/GenerationProgressView.swift`、`Sources/TTScc/Services/PythonJobRunner.swift`

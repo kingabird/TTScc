@@ -110,6 +110,15 @@ final class ProjectLibraryStoreTests: XCTestCase {
         XCTAssertEqual(restoredAudio.waveformSourceModifiedAt, modifiedAt)
     }
 
+    func testProjectSnapshotDoesNotPersistAppearanceTheme() throws {
+        let source = try sourceFile("Sources/TTScc/Services/ProjectLibraryStore.swift")
+
+        XCTAssertFalse(source.contains("appearanceTheme"))
+        XCTAssertFalse(source.contains("appearanceMode"))
+        XCTAssertFalse(source.contains("AppTheme"))
+        XCTAssertFalse(source.contains("AppAppearanceMode"))
+    }
+
     private func snapshot(sourceText: String) -> ProjectSnapshot {
         ProjectSnapshot(
             sourceText: sourceText,
@@ -125,5 +134,13 @@ final class ProjectLibraryStoreTests: XCTestCase {
         FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
             .appendingPathComponent("projects.json")
+    }
+
+    private func sourceFile(_ path: String) throws -> String {
+        let packageRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        return try String(contentsOf: packageRoot.appendingPathComponent(path), encoding: .utf8)
     }
 }
