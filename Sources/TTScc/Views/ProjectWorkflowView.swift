@@ -35,11 +35,11 @@ struct ProjectWorkflowView: View {
     private var generationParameterSidebar: some View {
         if #available(macOS 15.0, *) {
             GenerationParameterSidebarView(store: store)
-                .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
                 .toolbar(removing: .sidebarToggle)
         } else {
             GenerationParameterSidebarView(store: store)
-                .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 340)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 380)
         }
     }
 }
