@@ -36,5 +36,5 @@ func configureMainWindowChrome(_ window: NSWindow?, usesWorkspaceChrome: Bool) {
     window?.titleVisibility = .hidden
     window?.toolbarStyle = usesWorkspaceChrome ? .unified : .unifiedCompact
     window?.styleMask.remove(.fullSizeContentView)
-    window?.titlebarAppearsTransparent = false
+    window?.titlebarAppearsTransparent = true
 }

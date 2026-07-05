@@ -123,7 +123,7 @@ private struct SegmentRow: View {
                     }
                     .buttonStyle(.borderless)
                     .help("删除分段")
-                    .opacity(isHovered ? 1 : 0.58)
+                    .opacity(0.58)
                 }
 
                 TextEditor(text: textBinding)
@@ -141,7 +141,7 @@ private struct SegmentRow: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isHovered ? Color.accentColor.opacity(0.08) : Color(nsColor: .controlBackgroundColor))
+                .fill(Color(nsColor: .controlBackgroundColor))
         )
         .overlay {
             RoundedRectangle(cornerRadius: 8)

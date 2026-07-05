@@ -110,8 +110,8 @@ final class AppCommandSourceTests: XCTestCase {
             "The main workspace window should explicitly keep content below the titlebar instead of extending the split view into it."
         )
         XCTAssertTrue(
-            contentSource.contains("window?.titlebarAppearsTransparent = false"),
-            "The main workspace window should keep the titlebar as one continuous system strip above both sidebar and detail content."
+            contentSource.contains("window?.titlebarAppearsTransparent = true"),
+            "The main workspace window should make the titlebar background transparent so it does not draw a visible boundary above the content."
         )
         XCTAssertFalse(
             contentSource.contains("removeSystemSidebarToggle"),

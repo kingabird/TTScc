@@ -37,6 +37,23 @@ final class SegmentEditorViewSourceTests: XCTestCase {
         )
     }
 
+    func testSegmentRowHoverOnlyChangesOuterBorder() throws {
+        let source = try segmentEditorViewSource()
+
+        XCTAssertFalse(
+            source.contains(".fill(isHovered ?"),
+            "Segment rows should not change their card background on hover."
+        )
+        XCTAssertFalse(
+            source.contains(".opacity(isHovered ?"),
+            "Segment rows should not change action opacity on hover."
+        )
+        XCTAssertTrue(
+            source.contains(".stroke(isHovered ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.14), lineWidth: 1)"),
+            "Segment rows should keep hover feedback limited to the outer border."
+        )
+    }
+
     private func segmentEditorViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL
