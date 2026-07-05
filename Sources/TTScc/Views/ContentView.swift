@@ -113,8 +113,15 @@ struct ContentView: View {
                     }
                 }
 
-                ToolbarItem(placement: .principal) {
-                    ProjectWorkspaceToolbarTitle(store: store)
+                if #available(macOS 26.0, *) {
+                    ToolbarItem(placement: .principal) {
+                        ProjectWorkspaceToolbarTitle(store: store)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        ProjectWorkspaceToolbarTitle(store: store)
+                    }
                 }
 
                 ToolbarItemGroup(placement: .primaryAction) {

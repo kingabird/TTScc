@@ -163,6 +163,11 @@ final class ContentViewSourceTests: XCTestCase {
 
     func testWorkspaceHeaderUsesWindowToolbarInsteadOfContentInset() throws {
         let source = try contentViewSource()
+        let workspaceContentSource = try sourceSection(
+            in: source,
+            from: "private var workspaceContent",
+            to: "private var hasGeneratableSegments"
+        )
 
         XCTAssertTrue(
             source.contains(".toolbar {"),
@@ -191,6 +196,10 @@ final class ContentViewSourceTests: XCTestCase {
         XCTAssertTrue(
             source.contains("ProjectWorkflowView(store: store)"),
             "The workspace body should use a plain project workflow without legacy header or segment-back-button flags."
+        )
+        XCTAssertTrue(
+            workspaceContentSource.contains(".sharedBackgroundVisibility(.hidden)"),
+            "The centered toolbar title should hide the system shared toolbar-item background while keeping the titlebar height unchanged."
         )
         XCTAssertFalse(
             source.contains("showsProjectHeader"),
