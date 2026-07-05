@@ -119,6 +119,20 @@ final class AppCommandSourceTests: XCTestCase {
         )
     }
 
+    func testAppPersistsAndInjectsThemePreferences() throws {
+        let source = try appSource()
+
+        XCTAssertTrue(source.contains("@AppStorage(\"appearanceTheme\")"))
+        XCTAssertTrue(source.contains("@AppStorage(\"appearanceMode\")"))
+        XCTAssertTrue(source.contains("ThemePalette.palette("))
+        XCTAssertTrue(source.contains(".environment(\\.themePalette, resolvedPalette)"))
+        XCTAssertTrue(source.contains(".environment(\\.appTheme, selectedTheme)"))
+        XCTAssertTrue(source.contains(".environment(\\.appAppearanceMode, selectedAppearanceMode)"))
+        XCTAssertTrue(source.contains(".environment(\\.setAppTheme"))
+        XCTAssertTrue(source.contains(".environment(\\.setAppAppearanceMode"))
+        XCTAssertTrue(source.contains(".preferredColorScheme(selectedAppearanceMode.preferredColorScheme)"))
+    }
+
     private func appSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

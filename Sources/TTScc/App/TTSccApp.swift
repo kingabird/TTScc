@@ -5,6 +5,9 @@ import Observation
 @main
 struct TTSccApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.colorScheme) private var systemColorScheme
+    @AppStorage("appearanceTheme") private var appearanceThemeRawValue = AppTheme.nativeTeal.rawValue
+    @AppStorage("appearanceMode") private var appearanceModeRawValue = AppAppearanceMode.system.rawValue
     @State private var store = TaskStore()
     @State private var navigation = AppNavigationStore()
 
@@ -12,6 +15,12 @@ struct TTSccApp: App {
         WindowGroup("TTScc") {
             ContentView(store: store, navigation: navigation)
                 .frame(minWidth: 980, minHeight: 680)
+                .environment(\.themePalette, resolvedPalette)
+                .environment(\.appTheme, selectedTheme)
+                .environment(\.appAppearanceMode, selectedAppearanceMode)
+                .environment(\.setAppTheme, setTheme)
+                .environment(\.setAppAppearanceMode, setAppearanceMode)
+                .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -74,8 +83,38 @@ struct TTSccApp: App {
         Window("TTScc", id: AppWindowID.launcher) {
             LauncherWindowView(store: store, navigation: navigation)
                 .frame(minWidth: 720, minHeight: 520)
+                .environment(\.themePalette, resolvedPalette)
+                .environment(\.appTheme, selectedTheme)
+                .environment(\.appAppearanceMode, selectedAppearanceMode)
+                .environment(\.setAppTheme, setTheme)
+                .environment(\.setAppAppearanceMode, setAppearanceMode)
+                .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
         }
         .defaultSize(width: 820, height: 620)
+    }
+
+    private var selectedTheme: AppTheme {
+        AppTheme(rawValue: appearanceThemeRawValue) ?? .nativeTeal
+    }
+
+    private var selectedAppearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: appearanceModeRawValue) ?? .system
+    }
+
+    private var resolvedPalette: ThemePalette {
+        ThemePalette.palette(
+            theme: selectedTheme,
+            appearanceMode: selectedAppearanceMode,
+            systemColorScheme: systemColorScheme
+        )
+    }
+
+    private func setTheme(_ theme: AppTheme) {
+        appearanceThemeRawValue = theme.rawValue
+    }
+
+    private func setAppearanceMode(_ mode: AppAppearanceMode) {
+        appearanceModeRawValue = mode.rawValue
     }
 
     private var hasSelectedGeneratedAudio: Bool {
