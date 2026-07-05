@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GenerationParameterSidebarView: View {
     @Bindable var store: TaskStore
+    @Environment(\.themePalette) private var palette
     @State private var isAdvancedParametersExpanded = false
     @State private var showVoiceLibrary = false
     @State private var voiceLibraryStartsWithEditor = false
@@ -23,7 +24,7 @@ struct GenerationParameterSidebarView: View {
             }
             .padding(18)
         }
-        .background(.regularMaterial)
+        .background(palette.sidebarBackground)
         .navigationTitle("生成参数")
         .onAppear {
             store.refreshVoicePresets()
@@ -158,7 +159,7 @@ struct GenerationParameterSidebarView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 8))
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(voiceCardBorderColor, lineWidth: isVoiceCardHovered ? 1.5 : 1)
@@ -214,10 +215,10 @@ struct GenerationParameterSidebarView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 3)
         .padding(.vertical, 3)
-        .background(Color.secondary.opacity(0.08), in: Capsule())
+        .background(palette.surfaceMuted, in: Capsule())
         .overlay {
             Capsule()
-                .strokeBorder(Color.secondary.opacity(isVoiceCardHovered ? 0.24 : 0.16), lineWidth: 1)
+                .strokeBorder(isVoiceCardHovered ? palette.borderStrong : palette.border, lineWidth: 1)
         }
         .opacity(isVoiceCardHovered || currentVoiceAudioPath != nil ? 1 : 0.78)
         .fixedSize()
@@ -260,9 +261,9 @@ struct GenerationParameterSidebarView: View {
 
     private var voiceCardBorderColor: Color {
         if isVoiceCardHovered {
-            return Color.accentColor.opacity(0.55)
+            return palette.accent
         }
-        return Color.secondary.opacity(0.22)
+        return palette.border
     }
 
     private func openVoiceLibrary() {

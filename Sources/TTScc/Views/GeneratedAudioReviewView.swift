@@ -224,6 +224,7 @@ private struct InsertedAudioDraftRow: View {
     @Binding var text: String
     var generate: () -> Void
     var delete: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var isHovered = false
 
     private var canGenerate: Bool {
@@ -251,10 +252,10 @@ private struct InsertedAudioDraftRow: View {
                     .font(.callout)
                     .frame(minHeight: 52, maxHeight: 104)
                     .padding(5)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .background(palette.surface, in: RoundedRectangle(cornerRadius: 6))
                     .overlay {
                         RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                            .stroke(palette.border, lineWidth: 1)
                     }
                     .disabled(isRunning)
             }
@@ -276,7 +277,7 @@ private struct InsertedAudioDraftRow: View {
             .help("删除草稿")
         }
         .padding(10)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
@@ -285,7 +286,7 @@ private struct InsertedAudioDraftRow: View {
     }
 
     private var rowBorderColor: Color {
-        isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
+        isHovered ? palette.borderStrong : palette.border
     }
 }
 
@@ -302,6 +303,7 @@ private struct GeneratedAudioRow: View {
     var insertBelow: () -> Void
     var export: () -> Void
     var delete: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var draftText: String
     @State private var isHovered = false
 
@@ -364,7 +366,7 @@ private struct GeneratedAudioRow: View {
                 if let errorMessage = audio.errorMessage {
                     Text(errorMessage)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(palette.statusError)
                         .lineLimit(2)
                 }
             }
@@ -419,7 +421,7 @@ private struct GeneratedAudioRow: View {
             .help("更多操作")
         }
         .padding(10)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
@@ -451,10 +453,10 @@ private struct GeneratedAudioRow: View {
                 .font(.callout)
                 .frame(minHeight: 58, maxHeight: 104)
                 .padding(5)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 6))
                 .overlay {
                     RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.secondary.opacity(0.18), lineWidth: 1)
+                        .stroke(palette.border, lineWidth: 1)
                 }
                 .disabled(isRunning)
                 .onChange(of: audio.text) {
@@ -505,17 +507,17 @@ private struct GeneratedAudioRow: View {
     private var statusColor: Color {
         switch audio.status {
         case .pending:
-            .secondary
+            palette.textSecondary
         case .running:
-            .accentColor
+            palette.accent
         case .completed:
-            .green
+            palette.statusSuccess
         case .failed:
-            .red
+            palette.statusError
         }
     }
 
     private var rowBorderColor: Color {
-        isHovered ? Color.accentColor.opacity(0.45) : Color.secondary.opacity(0.14)
+        isHovered ? palette.borderStrong : palette.border
     }
 }

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct VoiceLibrarySheet: View {
     @Bindable var store: TaskStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.themePalette) private var palette
     @State private var editorContext: VoicePresetEditorContext?
     @State private var deletingPreset: VoicePreset?
     @State private var errorMessage: String?
@@ -35,7 +36,7 @@ struct VoiceLibrarySheet: View {
 
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
             }
 
             ScrollView {
@@ -122,13 +123,14 @@ struct VoiceLibrarySheet: View {
 
 private struct NewVoicePresetCard: View {
     let action: () -> Void
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 10) {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(palette.accent)
                 Text("新建音色")
                     .font(.headline)
                 Text("拖拽音频并命名")
@@ -139,10 +141,10 @@ private struct NewVoicePresetCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .background(palette.accentSoft, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.accentColor.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
+                .strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 1, dash: [6, 5]))
         }
     }
 }
@@ -154,6 +156,7 @@ private struct VoicePresetCard: View {
     let edit: () -> Void
     let play: () -> Void
     let delete: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var isHovered = false
 
     var body: some View {
@@ -162,7 +165,7 @@ private struct VoicePresetCard: View {
                 HStack(alignment: .top) {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "waveform.circle")
                         .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(isSelected ? Color.green : Color.accentColor)
+                        .foregroundStyle(isSelected ? palette.statusSuccess : palette.accent)
 
                     Spacer()
 
@@ -215,22 +218,22 @@ private struct VoicePresetCard: View {
 
     private var backgroundColor: Color {
         if isSelected {
-            return Color.accentColor.opacity(0.10)
+            return palette.accentSoft
         }
         if isHovered {
-            return Color(nsColor: .controlBackgroundColor)
+            return palette.surface
         }
-        return Color(nsColor: .controlBackgroundColor).opacity(0.55)
+        return palette.surfaceMuted
     }
 
     private var borderColor: Color {
         if isSelected {
-            return Color.accentColor.opacity(0.55)
+            return palette.accent
         }
         if isHovered {
-            return Color.secondary.opacity(0.25)
+            return palette.borderStrong
         }
-        return Color.secondary.opacity(0.12)
+        return palette.border
     }
 }
 
@@ -271,6 +274,7 @@ private struct VoicePresetEditorSheet: View {
     let context: VoicePresetEditorContext
     let onSaved: (VoicePreset, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.themePalette) private var palette
     @State private var name: String
     @State private var audioURL: URL?
     @State private var isDropTargeted = false
@@ -316,7 +320,7 @@ private struct VoicePresetEditorSheet: View {
 
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
             }
 
             HStack {
@@ -417,12 +421,13 @@ private struct VoiceAudioDropZone: View {
     let currentFileName: String?
     let selectedURL: URL?
     let isTargeted: Bool
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(spacing: 10) {
             Image(systemName: "waveform.badge.plus")
                 .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(isTargeted ? Color.accentColor : .secondary)
+                .foregroundStyle(isTargeted ? palette.accent : palette.textSecondary)
 
             VStack(spacing: 4) {
                 Text(title)
@@ -437,12 +442,12 @@ private struct VoiceAudioDropZone: View {
         .frame(maxWidth: .infinity, minHeight: 150)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isTargeted ? Color.accentColor.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.65))
+                .fill(isTargeted ? palette.accentSoft : palette.surfaceMuted)
         )
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(
-                    isTargeted ? Color.accentColor : Color.secondary.opacity(0.25),
+                    isTargeted ? palette.accent : palette.border,
                     style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: [7, 6])
                 )
         }

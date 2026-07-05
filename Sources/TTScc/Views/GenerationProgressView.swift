@@ -3,6 +3,7 @@ import SwiftUI
 struct GenerationProgressView: View {
     @Bindable var store: TaskStore
     var showsDiagnosticLogs = true
+    @Environment(\.themePalette) private var palette
 
     private var progress: Double {
         guard store.totalSegments > 0 else { return 0 }
@@ -25,11 +26,11 @@ struct GenerationProgressView: View {
                     .progressViewStyle(.linear)
             }
             .padding(12)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
 
             if let message = store.errorMessage, store.phase == .failed {
                 Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.statusError)
                     .textSelection(.enabled)
             }
 
@@ -89,6 +90,7 @@ struct GenerationProgressView: View {
 
 struct DiagnosticLogView: View {
     @Bindable var store: TaskStore
+    @Environment(\.themePalette) private var palette
     @State private var showLogs = false
 
     var body: some View {
@@ -106,13 +108,14 @@ struct DiagnosticLogView: View {
                 .padding(.top, 8)
             }
             .padding(10)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+            .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }
 
 private struct SegmentProgressRow: View {
     let segment: GenerationSegmentProgress
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -158,11 +161,11 @@ private struct SegmentProgressRow: View {
     private var statusColor: Color {
         switch segment.status {
         case .pending:
-            .secondary
+            palette.textSecondary
         case .running:
-            .accentColor
+            palette.accent
         case .completed:
-            .green
+            palette.statusSuccess
         }
     }
 }

@@ -5,6 +5,7 @@ struct AudioWaveformView: View {
     let progress: Double
     let isEnabled: Bool
     var onSeek: (Double) -> Void
+    @Environment(\.themePalette) private var palette
 
     private var displayPeaks: [Double] {
         peaks.isEmpty ? Array(repeating: 0.08, count: 32) : peaks
@@ -33,8 +34,8 @@ struct AudioWaveformView: View {
                         height: barHeight
                     )
                     let path = Path(roundedRect: rect, cornerRadius: barWidth / 2)
-                    let baseColor = isEnabled ? Color.secondary.opacity(0.24) : Color.secondary.opacity(0.18)
-                    let playedColor = isEnabled ? Color.secondary.opacity(0.48) : Color.secondary.opacity(0.18)
+                    let baseColor = isEnabled ? palette.waveformBase : palette.surfaceMuted
+                    let playedColor = isEnabled ? palette.waveformPlayed : palette.surfaceMuted
                     context.fill(path, with: .color(originX <= progressX ? playedColor : baseColor))
                 }
             }
@@ -47,10 +48,10 @@ struct AudioWaveformView: View {
                 }
             )
         }
-        .background(Color.secondary.opacity(isEnabled ? 0.06 : 0.08), in: RoundedRectangle(cornerRadius: 6))
+        .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 6))
         .overlay {
             RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.secondary.opacity(isEnabled ? 0.12 : 0.16), lineWidth: 1)
+                .stroke(palette.border, lineWidth: 1)
         }
         .accessibilityHidden(true)
     }

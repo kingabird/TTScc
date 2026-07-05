@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GenerateView: View {
     @Bindable var store: TaskStore
+    @Environment(\.themePalette) private var palette
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
     @State private var isConfirmingRegenerateAll = false
@@ -171,7 +172,7 @@ struct GenerateView: View {
 
                 if let actionError {
                     Label(actionError, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(palette.statusError)
                         .textSelection(.enabled)
                 }
 
@@ -201,10 +202,10 @@ struct GenerateView: View {
             Spacer()
         }
         .padding(12)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.14), lineWidth: 1)
+                .stroke(palette.border, lineWidth: 1)
         }
     }
 
@@ -217,7 +218,7 @@ struct GenerateView: View {
     }
 
     private var synthesisStatusColor: Color {
-        store.finalOutputPath == nil ? .secondary : .green
+        store.finalOutputPath == nil ? palette.textSecondary : palette.statusSuccess
     }
 
     private func deleteGeneratedAudio(_ audio: GeneratedAudio) {

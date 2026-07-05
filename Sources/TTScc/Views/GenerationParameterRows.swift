@@ -377,6 +377,7 @@ private struct ParameterValueOutsideClickMonitor: NSViewRepresentable {
 
 struct ParameterValueFieldModifier: ViewModifier {
     let width: CGFloat
+    @Environment(\.themePalette) private var palette
 
     func body(content: Content) -> some View {
         content
@@ -386,10 +387,10 @@ struct ParameterValueFieldModifier: ViewModifier {
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
             .frame(width: width, height: ParameterValueLayout.height, alignment: .trailing)
-            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 4))
             .overlay {
                 RoundedRectangle(cornerRadius: 4)
-                    .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1)
+                    .strokeBorder(palette.border, lineWidth: 1)
             }
     }
 }

@@ -498,6 +498,30 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testGenerationScreensUseThemePalette() throws {
+        let source = try generateViewSource()
+            + generationParameterSidebarSource()
+            + generationParameterRowsSource()
+            + generationProgressViewSource()
+            + generatedAudioReviewSource()
+            + voiceLibrarySheetSource()
+            + actionPopoverSource()
+
+        XCTAssertTrue(source.contains("@Environment(\\.themePalette) private var palette"))
+        XCTAssertTrue(source.contains("palette.surface"))
+        XCTAssertTrue(source.contains("palette.border"))
+        XCTAssertTrue(source.contains("palette.accent"))
+        XCTAssertTrue(source.contains("palette.statusError"))
+    }
+
+    func testAudioWaveformUsesPaletteTokens() throws {
+        let source = try sourceFile("Views/AudioWaveformView.swift")
+
+        XCTAssertTrue(source.contains("@Environment(\\.themePalette) private var palette"))
+        XCTAssertTrue(source.contains("palette.waveformBase"))
+        XCTAssertTrue(source.contains("palette.waveformPlayed"))
+    }
+
     private func generateViewSource() throws -> String {
         try sourceFile("Views/GenerateView.swift")
     }
@@ -563,6 +587,10 @@ final class GenerateViewSourceTests: XCTestCase {
 
     private func actionPopoverSource() throws -> String {
         try sourceFile("Views/ActionPopoverButton.swift")
+    }
+
+    private func voiceLibrarySheetSource() throws -> String {
+        try sourceFile("Views/VoiceLibrarySheet.swift")
     }
 
     private func generationParameterRowsSource() throws -> String {

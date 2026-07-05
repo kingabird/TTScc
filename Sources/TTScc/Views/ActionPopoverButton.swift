@@ -45,6 +45,7 @@ struct ActionPopoverButton: View {
 private struct ActionPopoverRow: View {
     let item: ActionPopoverItem
     var action: () -> Void
+    @Environment(\.themePalette) private var palette
     @State private var isHovered = false
 
     var body: some View {
@@ -65,14 +66,14 @@ private struct ActionPopoverRow: View {
     }
 
     private var foregroundStyle: Color {
-        item.role == .destructive ? .red : .primary
+        item.role == .destructive ? palette.statusError : palette.textPrimary
     }
 
     @ViewBuilder
     private var backgroundShape: some View {
         if isHovered && !item.isDisabled {
             RoundedRectangle(cornerRadius: 6)
-                .fill(Color.accentColor.opacity(0.12))
+                .fill(palette.accentSoft)
         }
     }
 }
