@@ -20,6 +20,7 @@ struct TTSccApp: App {
                 .environment(\.appAppearanceMode, selectedAppearanceMode)
                 .environment(\.setAppTheme, setTheme)
                 .environment(\.setAppAppearanceMode, setAppearanceMode)
+                .tint(resolvedPalette.accent)
                 .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
         }
         .commands {
@@ -88,6 +89,7 @@ struct TTSccApp: App {
                 .environment(\.appAppearanceMode, selectedAppearanceMode)
                 .environment(\.setAppTheme, setTheme)
                 .environment(\.setAppAppearanceMode, setAppearanceMode)
+                .tint(resolvedPalette.accent)
                 .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
         }
         .defaultSize(width: 820, height: 620)

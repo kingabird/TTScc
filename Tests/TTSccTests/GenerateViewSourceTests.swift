@@ -180,6 +180,75 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testActiveGenerationProgressAlignsWithSidebarTop() throws {
+        let source = try generateViewSource()
+        guard let start = source.range(of: "private var activeAudioGenerationState") else {
+            return XCTFail("GenerateView should keep an active generation state.")
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "private var synthesisStatusModule")?.lowerBound ?? suffix.endIndex
+        let activeSource = String(suffix[..<end])
+
+        XCTAssertFalse(
+            activeSource.contains(".padding(24)"),
+            "The active generation pane should not add top padding above the progress module."
+        )
+        XCTAssertTrue(
+            activeSource.contains(".padding(.top, GenerateWorkspaceLayout.activeTopInset)"),
+            "The active generation pane should use a small top inset so the progress module visually aligns with the sidebar."
+        )
+        XCTAssertTrue(
+            source.contains("private enum GenerateWorkspaceLayout"),
+            "GenerateView should centralize active workspace alignment constants."
+        )
+        XCTAssertTrue(
+            activeSource.contains(".padding(.horizontal, 24)"),
+            "The active generation pane should keep horizontal spacing from the split view edge."
+        )
+        XCTAssertTrue(
+            activeSource.contains(".padding(.bottom, 24)"),
+            "The active generation pane should keep bottom spacing for the footer actions."
+        )
+    }
+
+    func testGeneratedAudioHeaderStartsWithSelectAllWithoutTitle() throws {
+        let source = try generatedAudioReviewSource()
+        guard let start = source.range(of: "var body: some View") else {
+            return XCTFail("GeneratedAudioReviewView should keep a body.")
+        }
+        let suffix = String(source[start.lowerBound...])
+        let end = suffix.range(of: "LazyVStack(spacing: 8)")?.lowerBound ?? suffix.endIndex
+        let headerSource = String(suffix[..<end])
+
+        XCTAssertFalse(
+            headerSource.contains("Text(\"已生成音频\")"),
+            "The generated-audio header should not render a separate title row label."
+        )
+        guard let toggleRange = headerSource.range(of: "Toggle(isOn: Binding(") else {
+            return XCTFail("The generated-audio header should keep the select-all toggle.")
+        }
+        guard let countRange = headerSource.range(of: "Text(\"\\(selectedAudioCount) / \\(selectableAudioCount)\")") else {
+            return XCTFail("The generated-audio header should keep the selected/available count.")
+        }
+        XCTAssertLessThan(
+            toggleRange.lowerBound,
+            countRange.lowerBound,
+            "The select-all toggle should appear at the leading side of the generated-audio header before the count."
+        )
+        XCTAssertTrue(
+            headerSource.contains(".padding(.leading, GeneratedAudioReviewLayout.rowPadding)"),
+            "The select-all header should align with the row checkboxes by using the same leading inset as generated-audio rows."
+        )
+        XCTAssertTrue(
+            source.contains("private enum GeneratedAudioReviewLayout"),
+            "GeneratedAudioReviewView should centralize row inset constants used by the header and rows."
+        )
+        XCTAssertTrue(
+            source.contains(".padding(GeneratedAudioReviewLayout.rowPadding)"),
+            "Generated-audio rows should use the shared row padding constant that aligns the header checkbox."
+        )
+    }
+
     func testGeneratedAudioRowsRenderWaveformBesideTextEditor() throws {
         let source = try generatedAudioReviewSource() + audioWaveformViewSource()
 
@@ -512,6 +581,24 @@ final class GenerateViewSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("palette.border"))
         XCTAssertTrue(source.contains("palette.accent"))
         XCTAssertTrue(source.contains("palette.statusError"))
+    }
+
+    func testGenerationNativeControlsUseThemeAccentTint() throws {
+        let progressSource = try generationProgressViewSource()
+        let parameterRowsSource = try generationParameterRowsSource()
+
+        XCTAssertTrue(
+            progressSource.contains(".tint(palette.accent)"),
+            "Generation progress bars should use the active theme accent instead of the system default accent."
+        )
+        XCTAssertTrue(
+            parameterRowsSource.contains("@Environment(\\.themePalette) private var palette"),
+            "The AppKit-backed parameter slider should read the active theme palette."
+        )
+        XCTAssertTrue(
+            parameterRowsSource.contains("slider.trackFillColor = NSColor(palette.accent)"),
+            "The AppKit-backed parameter slider should color its filled track with the active theme accent."
+        )
     }
 
     func testAudioWaveformUsesPaletteTokens() throws {

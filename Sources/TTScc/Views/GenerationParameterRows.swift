@@ -236,6 +236,7 @@ private struct PlainParameterSlider: NSViewRepresentable {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let step: Double
+    @Environment(\.themePalette) private var palette
 
     init(value: Binding<Double>, in range: ClosedRange<Double>, step: Double) {
         _value = value
@@ -275,6 +276,7 @@ private struct PlainParameterSlider: NSViewRepresentable {
         slider.isContinuous = true
         slider.numberOfTickMarks = 0
         slider.allowsTickMarkValuesOnly = false
+        slider.trackFillColor = NSColor(palette.accent)
     }
 
     private func snappedValue(_ rawValue: Double) -> Double {

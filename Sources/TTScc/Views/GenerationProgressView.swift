@@ -24,6 +24,7 @@ struct GenerationProgressView: View {
 
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
+                    .tint(palette.accent)
             }
             .padding(12)
             .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
@@ -140,9 +141,11 @@ private struct SegmentProgressRow: View {
             if let progress = segment.progress {
                 ProgressView(value: progress)
                     .progressViewStyle(.linear)
+                    .tint(palette.accent)
             } else {
                 ProgressView()
                     .progressViewStyle(.linear)
+                    .tint(palette.accent)
             }
         }
     }

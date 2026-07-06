@@ -180,7 +180,9 @@ struct GenerateView: View {
 
                 footerActions
             }
-            .padding(24)
+            .padding(.top, GenerateWorkspaceLayout.activeTopInset)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
         }
     }
 
@@ -230,4 +232,8 @@ struct GenerateView: View {
         }
     }
 
+}
+
+private enum GenerateWorkspaceLayout {
+    static let activeTopInset: CGFloat = 4
 }

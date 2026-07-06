@@ -133,6 +133,16 @@ final class AppCommandSourceTests: XCTestCase {
         XCTAssertTrue(source.contains(".preferredColorScheme(selectedAppearanceMode.preferredColorScheme)"))
     }
 
+    func testAppAppliesThemeAccentTintToRootWindows() throws {
+        let source = try appSource()
+
+        XCTAssertEqual(
+            source.components(separatedBy: ".tint(resolvedPalette.accent)").count - 1,
+            2,
+            "Both the main workspace and launcher windows should pass the active theme accent to native controls."
+        )
+    }
+
     private func appSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

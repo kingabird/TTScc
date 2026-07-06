@@ -28,12 +28,7 @@ struct GeneratedAudioReviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("已生成音频")
-                    .font(.headline)
-
-                Spacer()
-
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Toggle(isOn: Binding(
                     get: { isAllSelectableAudioSelected },
                     set: { store.setAllGeneratedAudioSelection($0) }
@@ -46,7 +41,10 @@ struct GeneratedAudioReviewView: View {
                 Text("\(selectedAudioCount) / \(selectableAudioCount)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
+
+                Spacer()
             }
+            .padding(.leading, GeneratedAudioReviewLayout.rowPadding)
 
             LazyVStack(spacing: 8) {
                 ForEach(store.generatedAudios) { audio in
@@ -206,6 +204,10 @@ struct GeneratedAudioReviewView: View {
     }
 }
 
+private enum GeneratedAudioReviewLayout {
+    static let rowPadding: CGFloat = 10
+}
+
 private struct InsertedAudioDraft: Identifiable, Equatable {
     let id: UUID
     let afterAudioID: GeneratedAudio.ID
@@ -276,7 +278,7 @@ private struct InsertedAudioDraftRow: View {
             .disabled(isRunning)
             .help("删除草稿")
         }
-        .padding(10)
+        .padding(GeneratedAudioReviewLayout.rowPadding)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
@@ -420,7 +422,7 @@ private struct GeneratedAudioRow: View {
             )
             .help("更多操作")
         }
-        .padding(10)
+        .padding(GeneratedAudioReviewLayout.rowPadding)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)

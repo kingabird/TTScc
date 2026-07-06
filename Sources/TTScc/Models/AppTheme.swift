@@ -3,6 +3,7 @@ import SwiftUI
 public enum AppTheme: String, CaseIterable, Codable, Identifiable {
     case nativeTeal
     case warmPaper
+    case pixelmatorPink
     case studioContrast
 
     public var id: String { rawValue }
@@ -11,6 +12,7 @@ public enum AppTheme: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .nativeTeal: "原生青绿"
         case .warmPaper: "暖纸面"
+        case .pixelmatorPink: "莓粉 Pro"
         case .studioContrast: "暗色 Studio"
         }
     }
@@ -19,6 +21,7 @@ public enum AppTheme: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .nativeTeal: "保留 macOS 原生感，用青绿统一音频强调。"
         case .warmPaper: "偏阅读和长文本编辑的低压暖色界面。"
+        case .pixelmatorPink: "参考 Pixelmator Pro 的深色工作台和亮粉强调。"
         case .studioContrast: "更接近音频控制台，突出波形和状态。"
         }
     }
@@ -97,6 +100,10 @@ public struct ThemePalette {
             return .warmPaperLight
         case (.warmPaper, .dark):
             return .warmPaperDark
+        case (.pixelmatorPink, .light):
+            return .pixelmatorPinkLight
+        case (.pixelmatorPink, .dark):
+            return .pixelmatorPinkDark
         case (.studioContrast, .light):
             return .studioContrastLight
         case (.studioContrast, .dark):
@@ -180,6 +187,44 @@ private extension ThemePalette {
         statusSuccess: Color(red: 0.58, green: 0.80, blue: 0.45),
         statusWarning: Color(red: 0.95, green: 0.66, blue: 0.24),
         statusError: Color(red: 0.94, green: 0.38, blue: 0.32)
+    )
+
+    static let pixelmatorPinkLight = ThemePalette(
+        windowBackground: Color(red: 0.95, green: 0.95, blue: 0.95),
+        sidebarBackground: Color(red: 0.97, green: 0.97, blue: 0.97),
+        surface: Color(red: 1.00, green: 1.00, blue: 1.00),
+        surfaceMuted: Color(red: 0.91, green: 0.91, blue: 0.91),
+        surfaceRaised: Color(red: 0.86, green: 0.73, blue: 0.68),
+        border: Color(red: 0.82, green: 0.82, blue: 0.82).opacity(0.74),
+        borderStrong: Color(red: 0.58, green: 0.58, blue: 0.58).opacity(0.46),
+        accent: Color(red: 1.00, green: 0.20, blue: 0.29),
+        accentSoft: Color(red: 1.00, green: 0.20, blue: 0.29).opacity(0.14),
+        textPrimary: Color(red: 0.16, green: 0.16, blue: 0.16),
+        textSecondary: Color(red: 0.42, green: 0.42, blue: 0.42),
+        waveformBase: Color(red: 0.85, green: 0.58, blue: 0.58).opacity(0.42),
+        waveformPlayed: Color(red: 1.00, green: 0.20, blue: 0.29),
+        statusSuccess: Color(red: 0.24, green: 0.58, blue: 0.34),
+        statusWarning: Color(red: 0.72, green: 0.47, blue: 0.12),
+        statusError: Color(red: 1.00, green: 0.20, blue: 0.29)
+    )
+
+    static let pixelmatorPinkDark = ThemePalette(
+        windowBackground: Color(red: 0.10, green: 0.10, blue: 0.10),
+        sidebarBackground: Color(red: 0.12, green: 0.12, blue: 0.12),
+        surface: Color(red: 0.17, green: 0.17, blue: 0.18),
+        surfaceMuted: Color(red: 0.21, green: 0.21, blue: 0.22),
+        surfaceRaised: Color(red: 0.24, green: 0.24, blue: 0.25),
+        border: Color.white.opacity(0.12),
+        borderStrong: Color(red: 0.85, green: 0.58, blue: 0.58).opacity(0.34),
+        accent: Color(red: 1.00, green: 0.20, blue: 0.29),
+        accentSoft: Color(red: 1.00, green: 0.20, blue: 0.29).opacity(0.18),
+        textPrimary: Color(red: 0.94, green: 0.94, blue: 0.94),
+        textSecondary: Color(red: 0.68, green: 0.67, blue: 0.67),
+        waveformBase: Color(red: 0.85, green: 0.58, blue: 0.58).opacity(0.32),
+        waveformPlayed: Color(red: 1.00, green: 0.20, blue: 0.29),
+        statusSuccess: Color(red: 0.47, green: 0.84, blue: 0.55),
+        statusWarning: Color(red: 0.94, green: 0.65, blue: 0.28),
+        statusError: Color(red: 1.00, green: 0.20, blue: 0.29)
     )
 
     static let studioContrastLight = ThemePalette(
