@@ -28,7 +28,7 @@
 - Produces: `GeneratedAudioPlaybackQueue.start(from:playableAudioIDs:)`、`nextAudioID()` 和 `stop()`。
 - Consumes: `GeneratedAudio.ID`，不依赖 SwiftUI 或音频对象。
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```swift
 func testQueueReturnsPlayableIDsAfterStartIDInOrder() {
@@ -54,13 +54,13 @@ func testStoppingQueueDiscardsRemainingAudioIDs() {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `swift test --filter GeneratedAudioPlaybackQueueTests`
 
 Expected: 编译失败，提示 `GeneratedAudioPlaybackQueue` 尚未定义。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 ```swift
 struct GeneratedAudioPlaybackQueue {
@@ -85,7 +85,7 @@ struct GeneratedAudioPlaybackQueue {
 }
 ```
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `swift test --filter GeneratedAudioPlaybackQueueTests`
 
@@ -101,7 +101,7 @@ Expected: 2 tests passed.
 - Consumes: `GeneratedAudioPlaybackQueue` 和 `scrollToGeneratedAudio: (GeneratedAudio.ID) -> Void`。
 - Produces: 连续播放开关、自动播放下一条和播放行的边框状态。
 
-- [ ] **Step 1: Write the failing source test**
+- [x] **Step 1: Write the failing source test**
 
 ```swift
 func testGeneratedAudioReviewSupportsContinuousPlaybackAndPlaybackBorder() throws {
@@ -115,13 +115,13 @@ func testGeneratedAudioReviewSupportsContinuousPlaybackAndPlaybackBorder() throw
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `swift test --filter GenerateViewSourceTests/testGeneratedAudioReviewSupportsContinuousPlaybackAndPlaybackBorder`
 
 Expected: 失败，连续播放状态和队列尚未存在。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 ```swift
 @State private var isContinuousPlaybackEnabled = false
@@ -151,7 +151,7 @@ private func advanceContinuousPlayback(after audioID: GeneratedAudio.ID) {
 
 在 `GeneratedAudioRow` 的边框颜色与线宽判断中使用 `isHovered || isPlaying`，并使暂停、关闭开关和 `onDisappear` 调用 `playbackQueue.stop()`。
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `swift test --filter GenerateViewSourceTests`
 
@@ -167,7 +167,7 @@ Expected: 所有 `GenerateViewSourceTests` passed。
 - Consumes: 审核列表的 `scrollToGeneratedAudio` 闭包。
 - Produces: 在同一个外层生成工作区 `ScrollView` 中定位播放行。
 
-- [ ] **Step 1: Write the failing source test**
+- [x] **Step 1: Write the failing source test**
 
 ```swift
 func testActiveGenerationScrollViewProvidesGeneratedAudioScrollCallback() throws {
@@ -179,13 +179,13 @@ func testActiveGenerationScrollViewProvidesGeneratedAudioScrollCallback() throws
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `swift test --filter GenerateViewSourceTests/testActiveGenerationScrollViewProvidesGeneratedAudioScrollCallback`
 
 Expected: 失败，外层尚未提供 `ScrollViewReader` 代理。
 
-- [ ] **Step 3: Write minimal implementation**
+- [x] **Step 3: Write minimal implementation**
 
 ```swift
 ScrollViewReader { proxy in
@@ -207,13 +207,13 @@ ScrollViewReader { proxy in
 
 在 `GeneratedAudioRow` 的根视图添加 `.id(audio.id)`。
 
-- [ ] **Step 4: Run focused verification**
+- [x] **Step 4: Run focused verification**
 
 Run: `swift test --filter GeneratedAudioPlaybackQueueTests && swift test --filter GenerateViewSourceTests && script/build_and_run.sh --verify`
 
 Expected: 三条命令退出码为 0。
 
-- [ ] **Step 5: Inspect the final change set**
+- [x] **Step 5: Inspect the final change set**
 
 Run: `git diff --check && git status --short --untracked-files=all && git diff --stat`
 

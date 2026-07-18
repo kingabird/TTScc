@@ -5,13 +5,17 @@ struct GeneratedAudioReviewView: View {
     @Bindable var store: TaskStore
     @Binding var pendingDeleteAudio: GeneratedAudio?
     @Binding var actionError: String?
+    var scrollToGeneratedAudio: (GeneratedAudio.ID) -> Void = { _ in }
     @State private var playbackController = AudioPlaybackController()
     @State private var activePlaybackAudioID: GeneratedAudio.ID?
     @State private var playingAudioID: GeneratedAudio.ID?
     @State private var playbackProgress: Double = 0
+    @State private var isContinuousPlaybackEnabled = false
+    @State private var playbackQueue = GeneratedAudioPlaybackQueue()
     @State private var pendingRegenerateAudio: GeneratedAudio?
     @State private var pendingRegenerateText = ""
     @State private var insertedDrafts: [InsertedAudioDraft] = []
+    @Environment(\.themePalette) private var palette
     private let playbackTimer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     private var selectableAudioCount: Int {
@@ -24,6 +28,10 @@ struct GeneratedAudioReviewView: View {
 
     private var isAllSelectableAudioSelected: Bool {
         selectableAudioCount > 0 && selectedAudioCount == selectableAudioCount
+    }
+
+    private var playableAudioIDs: [GeneratedAudio.ID] {
+        store.generatedAudios.filter(canSelect).map(\.id)
     }
 
     var body: some View {
@@ -43,6 +51,15 @@ struct GeneratedAudioReviewView: View {
                     .foregroundStyle(.secondary)
 
                 Spacer()
+
+                Button {
+                    isContinuousPlaybackEnabled.toggle()
+                } label: {
+                    Image(systemName: "repeat")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(isContinuousPlaybackEnabled ? palette.accent : .secondary)
+                .help(isContinuousPlaybackEnabled ? "关闭连续播放" : "连续播放")
             }
             .padding(.leading, GeneratedAudioReviewLayout.rowPadding)
 
@@ -98,20 +115,32 @@ struct GeneratedAudioReviewView: View {
         }
         .onDisappear {
             playbackController.stop()
+            playbackQueue.stop()
             activePlaybackAudioID = nil
             playingAudioID = nil
             playbackProgress = 0
         }
+        .onChange(of: isContinuousPlaybackEnabled) {
+            if !isContinuousPlaybackEnabled {
+                playbackQueue.stop()
+            }
+        }
         .onReceive(playbackTimer) { _ in
             guard let activePlaybackAudioID else { return }
+            let wasPlaying = playbackController.isPlaying(id: activePlaybackAudioID)
             playbackProgress = playbackController.progress(id: activePlaybackAudioID)
             playbackController.refreshPlaybackState()
-            if let playingAudioID, !playbackController.isPlaying(id: playingAudioID) {
-                self.playingAudioID = nil
-            }
             if !playbackController.hasCurrentAudio(id: activePlaybackAudioID) {
                 self.activePlaybackAudioID = nil
+                self.playingAudioID = nil
                 playbackProgress = 0
+                if wasPlaying {
+                    advanceContinuousPlayback()
+                }
+                return
+            }
+            if let playingAudioID, !playbackController.isPlaying(id: playingAudioID) {
+                self.playingAudioID = nil
             }
         }
         .confirmationDialog(
@@ -147,24 +176,61 @@ struct GeneratedAudioReviewView: View {
             activePlaybackAudioID = audio.id
             playingAudioID = isPlaying ? audio.id : nil
             playbackProgress = playbackController.progress(id: audio.id)
+            if isPlaying {
+                configureContinuousPlayback(from: audio.id)
+                scrollToGeneratedAudio(audio.id)
+            } else {
+                playbackQueue.stop()
+            }
             return
         }
 
-        guard audio.status == .completed, let audioPath = audio.audioPath else { return }
-        guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
-        let isPlaying = playbackController.toggle(sound, id: audio.id)
-        activePlaybackAudioID = audio.id
-        playingAudioID = isPlaying ? audio.id : nil
-        playbackProgress = playbackController.progress(id: audio.id)
+        beginPlayback(audio)
     }
 
     private func playFromWaveform(_ audio: GeneratedAudio, progress: Double) {
-        guard audio.status == .completed, let audioPath = audio.audioPath else { return }
-        guard let sound = NSSound(contentsOfFile: audioPath, byReference: true) else { return }
+        beginPlayback(audio, progress: progress)
+    }
+
+    private func beginPlayback(_ audio: GeneratedAudio, progress: Double = 0) {
+        guard let sound = playableSound(for: audio) else { return }
+        configureContinuousPlayback(from: audio.id)
         playbackController.play(sound, id: audio.id, startProgress: progress)
         activePlaybackAudioID = audio.id
         playingAudioID = audio.id
         playbackProgress = playbackController.progress(id: audio.id)
+        scrollToGeneratedAudio(audio.id)
+    }
+
+    private func advanceContinuousPlayback() {
+        guard isContinuousPlaybackEnabled else { return }
+
+        while let nextAudioID = playbackQueue.nextAudioID() {
+            guard let nextAudio = store.generatedAudios.first(where: { $0.id == nextAudioID }),
+                  let sound = playableSound(for: nextAudio) else { continue }
+
+            playbackController.play(sound, id: nextAudio.id, startProgress: 0)
+            activePlaybackAudioID = nextAudio.id
+            playingAudioID = nextAudio.id
+            playbackProgress = playbackController.progress(id: nextAudio.id)
+            scrollToGeneratedAudio(nextAudio.id)
+            return
+        }
+
+        playbackQueue.stop()
+    }
+
+    private func configureContinuousPlayback(from audioID: GeneratedAudio.ID) {
+        if isContinuousPlaybackEnabled {
+            playbackQueue.start(from: audioID, playableAudioIDs: playableAudioIDs)
+        } else {
+            playbackQueue.stop()
+        }
+    }
+
+    private func playableSound(for audio: GeneratedAudio) -> NSSound? {
+        guard canSelect(audio), let audioPath = audio.audioPath else { return nil }
+        return NSSound(contentsOfFile: audioPath, byReference: true)
     }
 
     private func canSelect(_ audio: GeneratedAudio) -> Bool {
@@ -426,13 +492,14 @@ private struct GeneratedAudioRow: View {
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .overlay {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(rowBorderColor, lineWidth: isHovered ? 1.5 : 1)
+                .stroke(rowBorderColor, lineWidth: isHovered || isPlaying ? 1.5 : 1)
         }
         .onHover { isHovered = $0 }
         .onAppear(perform: refreshWaveformIfNeeded)
         .onChange(of: audio.audioPath) {
             refreshWaveformIfNeeded()
         }
+        .id(audio.id)
     }
 
     private var statusLine: some View {
@@ -520,6 +587,6 @@ private struct GeneratedAudioRow: View {
     }
 
     private var rowBorderColor: Color {
-        isHovered ? palette.borderStrong : palette.border
+        isHovered || isPlaying ? palette.borderStrong : palette.border
     }
 }

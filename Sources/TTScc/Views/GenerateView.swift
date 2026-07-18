@@ -156,33 +156,40 @@ struct GenerateView: View {
     }
 
     private var activeAudioGenerationState: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                GenerationProgressView(store: store, showsDiagnosticLogs: false)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    GenerationProgressView(store: store, showsDiagnosticLogs: false)
 
-                if !store.generatedAudios.isEmpty {
-                    GeneratedAudioReviewView(
-                        store: store,
-                        pendingDeleteAudio: $pendingDeleteAudio,
-                        actionError: $actionError
-                    )
+                    if !store.generatedAudios.isEmpty {
+                        GeneratedAudioReviewView(
+                            store: store,
+                            pendingDeleteAudio: $pendingDeleteAudio,
+                            actionError: $actionError,
+                            scrollToGeneratedAudio: { audioID in
+                                withAnimation {
+                                    proxy.scrollTo(audioID, anchor: .center)
+                                }
+                            }
+                        )
 
-                    synthesisStatusModule
+                        synthesisStatusModule
+                    }
+
+                    if let actionError {
+                        Label(actionError, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(palette.statusError)
+                            .textSelection(.enabled)
+                    }
+
+                    DiagnosticLogView(store: store)
+
+                    footerActions
                 }
-
-                if let actionError {
-                    Label(actionError, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(palette.statusError)
-                        .textSelection(.enabled)
-                }
-
-                DiagnosticLogView(store: store)
-
-                footerActions
+                .padding(.top, GenerateWorkspaceLayout.activeTopInset)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
             }
-            .padding(.top, GenerateWorkspaceLayout.activeTopInset)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 24)
         }
     }
 

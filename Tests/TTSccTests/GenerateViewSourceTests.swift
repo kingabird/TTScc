@@ -211,6 +211,23 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testActiveGenerationScrollViewProvidesGeneratedAudioScrollCallback() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("ScrollViewReader { proxy in"),
+            "The active generation workspace should own the scroll-view proxy for generated audio rows."
+        )
+        XCTAssertTrue(
+            source.contains("proxy.scrollTo(audioID, anchor: .center)"),
+            "Generated audio playback should scroll the active row into the center of the workspace."
+        )
+        XCTAssertTrue(
+            source.contains("scrollToGeneratedAudio:"),
+            "GenerateView should pass the generated-audio scroll callback into the review list."
+        )
+    }
+
     func testGeneratedAudioHeaderStartsWithSelectAllWithoutTitle() throws {
         let source = try generatedAudioReviewSource()
         guard let start = source.range(of: "var body: some View") else {
@@ -308,14 +325,43 @@ final class GenerateViewSourceTests: XCTestCase {
         guard let reuseRange = toggleSource.range(of: "playbackController.toggleCurrent(id: audio.id)") else {
             return XCTFail("Generated audio playback should try reusing the current audio instance first.")
         }
-        guard let creationRange = toggleSource.range(of: "NSSound(contentsOfFile: audioPath, byReference: true)") else {
-            return XCTFail("Generated audio playback should still create NSSound when no current instance exists.")
+        guard let beginPlaybackRange = toggleSource.range(of: "beginPlayback(audio)") else {
+            return XCTFail("Generated audio playback should start a new sound when no current instance exists.")
         }
 
         XCTAssertLessThan(
             reuseRange.lowerBound,
-            creationRange.lowerBound,
+            beginPlaybackRange.lowerBound,
             "Generated audio playback should avoid constructing a replacement NSSound when the current audio ID can be toggled."
+        )
+        XCTAssertTrue(
+            source.contains("private func playableSound(for audio: GeneratedAudio) -> NSSound?"),
+            "Generated audio playback should centralize creation of a new NSSound for a playable row."
+        )
+    }
+
+    func testGeneratedAudioReviewSupportsContinuousPlaybackAndPlaybackBorder() throws {
+        let source = try generatedAudioReviewSource()
+
+        XCTAssertTrue(
+            source.contains("isContinuousPlaybackEnabled"),
+            "Generated audio review should own the transient continuous-playback switch state."
+        )
+        XCTAssertTrue(
+            source.contains("Image(systemName: \"repeat\")"),
+            "Generated audio review should expose continuous playback through a repeat icon."
+        )
+        XCTAssertTrue(
+            source.contains("GeneratedAudioPlaybackQueue"),
+            "Generated audio review should use the playback queue for automatic progression."
+        )
+        XCTAssertTrue(
+            source.contains("advanceContinuousPlayback"),
+            "Generated audio review should advance to the next playable row when the active audio ends."
+        )
+        XCTAssertTrue(
+            source.contains("isHovered || isPlaying"),
+            "The playing row should reuse the existing hover border treatment."
         )
     }
 
