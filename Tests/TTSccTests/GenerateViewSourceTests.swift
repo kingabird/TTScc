@@ -228,6 +228,27 @@ final class GenerateViewSourceTests: XCTestCase {
         )
     }
 
+    func testGenerateViewOffersSelectedAudioRegeneration() throws {
+        let source = try generateViewSource()
+
+        XCTAssertTrue(
+            source.contains("private var selectedRegenerationCount"),
+            "GenerateView should count selected completed audio rows before enabling batch regeneration."
+        )
+        XCTAssertTrue(
+            source.contains("isConfirmingRegenerateSelected"),
+            "GenerateView should confirm the destructive replacement of selected audio rows."
+        )
+        XCTAssertTrue(
+            source.contains("Label(\"重新生成已选 \\(selectedRegenerationCount)\", systemImage: \"arrow.clockwise\")"),
+            "GenerateView should expose a selected-audio regeneration action with the current count."
+        )
+        XCTAssertTrue(
+            source.contains("store.regenerateSelectedGeneratedAudios()"),
+            "The selected-audio action should invoke the targeted TaskStore operation."
+        )
+    }
+
     func testGeneratedAudioHeaderStartsWithSelectAllWithoutTitle() throws {
         let source = try generatedAudioReviewSource()
         guard let start = source.range(of: "var body: some View") else {

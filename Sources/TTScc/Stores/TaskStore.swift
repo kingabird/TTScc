@@ -47,6 +47,7 @@ public final class TaskStore {
     @ObservationIgnored private let projectStorageDirectory: URL
     @ObservationIgnored private var activeGenerationSegments: [Segment]?
     @ObservationIgnored private var activeRegenerationAudioID: GeneratedAudio.ID?
+    @ObservationIgnored private var activeSelectedRegenerationAudioIDs: [GeneratedAudio.ID]?
     @ObservationIgnored private var activeGenerationID: UUID?
     @ObservationIgnored private var generationStartedAt: Date?
     @ObservationIgnored private var isIgnoringGenerationEvents = false
@@ -105,6 +106,7 @@ public final class TaskStore {
         currentProjectID = UUID()
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = nil
         activeGenerationID = nil
         generationStartedAt = nil
         isIgnoringGenerationEvents = false
@@ -258,6 +260,7 @@ public final class TaskStore {
         selectedStep = project.snapshot.hasGeneratedOutput ? .generate : .edit
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = nil
         activeGenerationID = nil
         currentSegmentIndex = nil
         isIgnoringGenerationEvents = false
@@ -324,6 +327,7 @@ public final class TaskStore {
         finalOutputPath = nil
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = nil
         let generationSegments = segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
         guard !generationSegments.isEmpty else {
@@ -374,6 +378,7 @@ public final class TaskStore {
             errorMessage = error.localizedDescription
             activeGenerationSegments = nil
             activeRegenerationAudioID = nil
+            activeSelectedRegenerationAudioIDs = nil
             activeGenerationID = nil
             currentSegmentIndex = nil
             generationStartedAt = nil
@@ -386,6 +391,7 @@ public final class TaskStore {
         phase = .cancelled
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = nil
         activeGenerationID = nil
         generationStartedAt = nil
         currentSegmentIndex = nil
@@ -557,6 +563,7 @@ public final class TaskStore {
 
         errorMessage = nil
         activeRegenerationAudioID = audioID
+        activeSelectedRegenerationAudioIDs = nil
         activeGenerationSegments = [segment]
         let generationID = UUID()
         activeGenerationID = generationID
@@ -596,8 +603,86 @@ public final class TaskStore {
             }
             activeRegenerationAudioID = nil
             activeGenerationSegments = nil
+            activeSelectedRegenerationAudioIDs = nil
             activeGenerationID = nil
             generationStartedAt = nil
+            saveCurrentProject()
+        }
+    }
+
+    public func regenerateSelectedGeneratedAudios() {
+        guard phase != .generatingSegments && phase != .concatenating else { return }
+
+        let selectedPairs = generatedAudios.compactMap { audio -> (audio: GeneratedAudio, segment: Segment)? in
+            guard audio.isSelected,
+                  audio.status == .completed,
+                  audio.audioPath != nil,
+                  let segment = segments.first(where: { $0.id == audio.segmentID }),
+                  !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return nil
+            }
+            return (audio, segment)
+        }
+
+        guard !selectedPairs.isEmpty else {
+            failValidation("至少选择一条已生成音频后再重新生成。")
+            saveCurrentProject()
+            return
+        }
+
+        guard !generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            failValidation("Choose a voice audio file before generating.")
+            saveCurrentProject()
+            return
+        }
+
+        errorMessage = nil
+        finalOutputPath = nil
+        activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = selectedPairs.map(\.audio.id)
+        activeGenerationSegments = selectedPairs.map(\.segment)
+        let generationID = UUID()
+        activeGenerationID = generationID
+        generationStartedAt = Date()
+        isIgnoringGenerationEvents = false
+        completedSegments = 0
+        totalSegments = selectedPairs.count
+        currentSegmentIndex = 1
+        currentSegmentPreview = selectedPairs[0].segment.text
+        phase = .generatingSegments
+        selectedStep = .generate
+        logs = ["正在启动语音生成模型，启动时间由本机配置决定。"]
+
+        for (offset, pair) in selectedPairs.enumerated() {
+            guard let index = generatedAudios.firstIndex(where: { $0.id == pair.audio.id }) else { continue }
+            if let audioPath = generatedAudios[index].audioPath {
+                try? FileManager.default.removeItem(atPath: audioPath)
+            }
+            generatedAudios[index].audioPath = nil
+            generatedAudios[index].status = offset == 0 ? .running : .pending
+            generatedAudios[index].errorMessage = nil
+            clearWaveformCache(at: index)
+        }
+        saveCurrentProject()
+
+        do {
+            try runner.start(
+                segments: selectedPairs.map(\.segment),
+                splitSettings: splitSettings,
+                generationSettings: generationSettings,
+                backendSettings: backendSettings,
+                workDirectory: segmentGenerationDirectory(generationID: generationID)
+            ) { [weak self] event in
+                self?.apply(event, generationID: generationID)
+            }
+        } catch {
+            phase = .failed
+            errorMessage = error.localizedDescription
+            activeGenerationSegments = nil
+            activeSelectedRegenerationAudioIDs = nil
+            activeGenerationID = nil
+            generationStartedAt = nil
+            currentSegmentIndex = nil
             saveCurrentProject()
         }
     }
@@ -692,6 +777,7 @@ public final class TaskStore {
             phase = .awaitingConcat
             activeGenerationSegments = nil
             activeRegenerationAudioID = nil
+            activeSelectedRegenerationAudioIDs = nil
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
@@ -709,6 +795,7 @@ public final class TaskStore {
             appendLog("生成完成，总用时 \(formattedGenerationDuration())")
             activeGenerationSegments = nil
             activeRegenerationAudioID = nil
+            activeSelectedRegenerationAudioIDs = nil
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
@@ -720,6 +807,7 @@ public final class TaskStore {
             activeGenerationSegments = nil
             markActiveGeneratedAudioFailed(event.message)
             activeRegenerationAudioID = nil
+            activeSelectedRegenerationAudioIDs = nil
             activeGenerationID = nil
             generationStartedAt = nil
             currentSegmentIndex = nil
@@ -778,6 +866,7 @@ public final class TaskStore {
         logs = snapshot.logs
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = nil
         activeGenerationID = nil
         generationStartedAt = nil
         currentSegmentIndex = nil
@@ -800,6 +889,7 @@ public final class TaskStore {
         logs = []
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
+        activeSelectedRegenerationAudioIDs = nil
         activeGenerationID = nil
         generationStartedAt = nil
         currentSegmentIndex = nil
@@ -875,8 +965,10 @@ public final class TaskStore {
         generatedAudios[index].audioPath = audioPath
         generatedAudios[index].errorMessage = nil
         clearWaveformCache(at: index)
-        if activeRegenerationAudioID == nil, generatedAudios.indices.contains(index + 1) {
-            generatedAudios[index + 1].status = .running
+        if activeRegenerationAudioID == nil,
+           let eventIndex,
+           let nextIndex = generatedAudioIndex(for: eventIndex + 1) {
+            generatedAudios[nextIndex].status = .running
         }
     }
 
@@ -901,6 +993,11 @@ public final class TaskStore {
 
         guard let eventIndex else { return nil }
         let zeroBasedIndex = eventIndex - 1
+        if let activeSelectedRegenerationAudioIDs {
+            guard activeSelectedRegenerationAudioIDs.indices.contains(zeroBasedIndex) else { return nil }
+            let audioID = activeSelectedRegenerationAudioIDs[zeroBasedIndex]
+            return generatedAudios.firstIndex { $0.id == audioID }
+        }
         guard generatedAudios.indices.contains(zeroBasedIndex) else { return nil }
         return zeroBasedIndex
     }

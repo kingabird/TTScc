@@ -7,6 +7,7 @@ struct GenerateView: View {
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
     @State private var isConfirmingRegenerateAll = false
+    @State private var isConfirmingRegenerateSelected = false
 
     private var canStart: Bool {
         !isRunning
@@ -22,6 +23,18 @@ struct GenerateView: View {
         !isRunning && store.generatedAudios.contains {
             $0.isSelected && $0.status == .completed && $0.audioPath != nil
         }
+    }
+
+    private var selectedRegenerationCount: Int {
+        store.generatedAudios.filter {
+            $0.isSelected && $0.status == .completed && $0.audioPath != nil
+        }.count
+    }
+
+    private var canRegenerateSelected: Bool {
+        !isRunning
+            && selectedRegenerationCount > 0
+            && !store.generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var hasGeneratedAudios: Bool {
@@ -54,6 +67,18 @@ struct GenerateView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("会覆盖当前已生成的分段音频。最终合成音频需要重新合成。")
+        }
+        .confirmationDialog(
+            "重新生成已选 \(selectedRegenerationCount) 条音频？",
+            isPresented: $isConfirmingRegenerateSelected,
+            titleVisibility: .visible
+        ) {
+            Button("重新生成已选", role: .destructive) {
+                store.regenerateSelectedGeneratedAudios()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会覆盖已选条目的音频；未选音频保持不变。最终合成音频需要重新合成。")
         }
         .confirmationDialog(
             "删除分段音频？",
@@ -111,9 +136,17 @@ struct GenerateView: View {
                     .disabled(!canConcatenate)
 
                     Button {
+                        isConfirmingRegenerateSelected = true
+                    } label: {
+                        Label("重新生成已选 \(selectedRegenerationCount)", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!canRegenerateSelected)
+
+                    Button {
                         isConfirmingRegenerateAll = true
                     } label: {
-                        Label("重新生成", systemImage: "arrow.clockwise")
+                        Label("重新生成全部", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canStart)

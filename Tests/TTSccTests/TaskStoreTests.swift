@@ -782,6 +782,46 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(runner.startedSegments.map(\.text), ["新文本。"])
     }
 
+    func testRegeneratingSelectedGeneratedAudiosPreservesUnselectedAudioAndMapsEvents() {
+        let firstSegmentID = UUID()
+        let secondSegmentID = UUID()
+        let thirdSegmentID = UUID()
+        let runner = FakePythonJobRunner()
+        let store = makeStore(runner: runner)
+        store.segments = [
+            Segment(id: firstSegmentID, text: "第一段。"),
+            Segment(id: secondSegmentID, text: "第二段。"),
+            Segment(id: thirdSegmentID, text: "第三段。")
+        ]
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: firstSegmentID, ordinal: 1, text: "第一段。", audioPath: "/tmp/first-old.wav", isSelected: true, status: .completed),
+            GeneratedAudio(segmentID: secondSegmentID, ordinal: 2, text: "第二段。", audioPath: "/tmp/second-kept.wav", isSelected: false, status: .completed),
+            GeneratedAudio(segmentID: thirdSegmentID, ordinal: 3, text: "第三段。", audioPath: "/tmp/third-old.wav", isSelected: true, status: .completed)
+        ]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.finalOutputPath = "/tmp/final.wav"
+        store.phase = .completed
+
+        store.regenerateSelectedGeneratedAudios()
+
+        XCTAssertEqual(runner.startedSegments.map(\.text), ["第一段。", "第三段。"])
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.running, .completed, .pending])
+        XCTAssertEqual(store.generatedAudios[1].audioPath, "/tmp/second-kept.wav")
+        XCTAssertNil(store.finalOutputPath)
+        XCTAssertEqual(store.totalSegments, 2)
+
+        store.apply(JobEvent(type: "segment_completed", total: 2, index: 1, audio: "/tmp/first-new.wav"))
+        store.apply(JobEvent(type: "segment_completed", total: 2, index: 2, audio: "/tmp/third-new.wav"))
+        store.apply(JobEvent(type: "segments_completed", total: 2))
+
+        XCTAssertEqual(
+            store.generatedAudios.map(\.audioPath),
+            ["/tmp/first-new.wav", "/tmp/second-kept.wav", "/tmp/third-new.wav"]
+        )
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.completed, .completed, .completed])
+        XCTAssertEqual(store.phase, .awaitingConcat)
+    }
+
     func testCommitInsertedGeneratedAudioOnlyPersistsNonEmptyText() {
         let firstID = UUID()
         let secondID = UUID()
