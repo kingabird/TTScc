@@ -822,6 +822,41 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .awaitingConcat)
     }
 
+    func testSelectedRegenerationUsesEditedTextAndCommitsSelectedInsertedDraft() {
+        let firstSegmentID = UUID()
+        let secondSegmentID = UUID()
+        let runner = FakePythonJobRunner()
+        let store = makeStore(runner: runner)
+        store.segments = [
+            Segment(id: firstSegmentID, text: "第一段旧文本。"),
+            Segment(id: secondSegmentID, text: "第二段保留。")
+        ]
+        store.generatedAudios = [
+            GeneratedAudio(segmentID: firstSegmentID, ordinal: 1, text: "第一段旧文本。", audioPath: "/tmp/first-old.wav", isSelected: true, status: .completed),
+            GeneratedAudio(segmentID: secondSegmentID, ordinal: 2, text: "第二段保留。", audioPath: "/tmp/second-kept.wav", isSelected: false, status: .completed)
+        ]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+
+        let request = GeneratedAudioRegenerationRequest(
+            textOverrides: [store.generatedAudios[0].id: "第一段新文本。"],
+            insertedDrafts: [
+                PendingGeneratedAudioDraft(
+                    afterAudioID: store.generatedAudios[0].id,
+                    text: "新增段落。"
+                )
+            ]
+        )
+
+        XCTAssertTrue(store.regenerateSelectedGeneratedAudios(request: request))
+
+        XCTAssertEqual(runner.startedSegments.map(\.text), ["第一段新文本。", "新增段落。"])
+        XCTAssertEqual(store.segments.map(\.text), ["第一段新文本。", "新增段落。", "第二段保留。"])
+        XCTAssertEqual(store.generatedAudios.map(\.text), ["第一段新文本。", "新增段落。", "第二段保留。"])
+        XCTAssertEqual(store.generatedAudios.map(\.isSelected), [true, true, false])
+        XCTAssertEqual(store.generatedAudios[2].audioPath, "/tmp/second-kept.wav")
+        XCTAssertEqual(store.totalSegments, 2)
+    }
+
     func testCommitInsertedGeneratedAudioOnlyPersistsNonEmptyText() {
         let firstID = UUID()
         let secondID = UUID()

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GeneratedAudioReviewView: View {
     @Bindable var store: TaskStore
+    @Binding var draftState: AudioReviewDraftState
     @Binding var pendingDeleteAudio: GeneratedAudio?
     @Binding var actionError: String?
     var scrollToGeneratedAudio: (GeneratedAudio.ID) -> Void = { _ in }
@@ -14,16 +15,22 @@ struct GeneratedAudioReviewView: View {
     @State private var playbackQueue = GeneratedAudioPlaybackQueue()
     @State private var pendingRegenerateAudio: GeneratedAudio?
     @State private var pendingRegenerateText = ""
-    @State private var insertedDrafts: [InsertedAudioDraft] = []
     @Environment(\.themePalette) private var palette
     private let playbackTimer = Timer.publish(every: 0.2, on: .main, in: .common).autoconnect()
 
     private var selectableAudioCount: Int {
-        store.generatedAudios.filter { canSelect($0) }.count
+        store.generatedAudios.filter { canSelect($0) }.count + selectableInsertedDrafts.count
     }
 
     private var selectedAudioCount: Int {
         store.generatedAudios.filter { canSelect($0) && $0.isSelected }.count
+            + selectableInsertedDrafts.filter(\.isSelected).count
+    }
+
+    private var selectableInsertedDrafts: [PendingGeneratedAudioDraft] {
+        draftState.insertedDrafts.filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     private var isAllSelectableAudioSelected: Bool {
@@ -39,7 +46,12 @@ struct GeneratedAudioReviewView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Toggle(isOn: Binding(
                     get: { isAllSelectableAudioSelected },
-                    set: { store.setAllGeneratedAudioSelection($0) }
+                    set: { isSelected in
+                        store.setAllGeneratedAudioSelection(isSelected)
+                        for index in draftState.insertedDrafts.indices where selectableInsertedDrafts.contains(where: { $0.id == draftState.insertedDrafts[index].id }) {
+                            draftState.insertedDrafts[index].isSelected = isSelected
+                        }
+                    }
                 )) {
                     Text("全选")
                 }
@@ -67,6 +79,7 @@ struct GeneratedAudioReviewView: View {
                 ForEach(store.generatedAudios) { audio in
                     GeneratedAudioRow(
                         audio: audio,
+                        draftText: draftTextBinding(for: audio),
                         isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
                         isPlaying: playingAudioID == audio.id,
                         playbackProgress: activePlaybackAudioID == audio.id ? playbackProgress : 0,
@@ -87,7 +100,7 @@ struct GeneratedAudioReviewView: View {
                             playFromWaveform(audio, progress: progress)
                         },
                         insertBelow: {
-                            insertedDrafts.append(InsertedAudioDraft(afterAudioID: audio.id))
+                            draftState.insertedDrafts.append(PendingGeneratedAudioDraft(afterAudioID: audio.id))
                         },
                         export: {
                             exportSingle(audio)
@@ -97,16 +110,17 @@ struct GeneratedAudioReviewView: View {
                         }
                     )
 
-                    ForEach(insertedDrafts.filter { $0.afterAudioID == audio.id }) { draft in
+                    ForEach(draftState.insertedDrafts.filter { $0.afterAudioID == audio.id }) { draft in
                         InsertedAudioDraftRow(
                             ordinal: audio.ordinal + 1,
                             isRunning: store.phase == .generatingSegments || store.phase == .concatenating,
                             text: draftTextBinding(for: draft.id),
+                            isSelected: insertedDraftSelectionBinding(for: draft.id),
                             generate: {
                                 commitInsertedDraft(draft)
                             },
                             delete: {
-                                insertedDrafts.removeAll { $0.id == draft.id }
+                                draftState.insertedDrafts.removeAll { $0.id == draft.id }
                             }
                         )
                     }
@@ -250,22 +264,47 @@ struct GeneratedAudioReviewView: View {
         }
     }
 
-    private func draftTextBinding(for draftID: UUID) -> Binding<String> {
+    private func draftTextBinding(for audio: GeneratedAudio) -> Binding<String> {
         Binding(
-            get: {
-                insertedDrafts.first(where: { $0.id == draftID })?.text ?? ""
-            },
+            get: { draftState.textOverrides[audio.id] ?? audio.text },
             set: { newText in
-                guard let index = insertedDrafts.firstIndex(where: { $0.id == draftID }) else { return }
-                insertedDrafts[index].text = newText
+                if newText == audio.text {
+                    draftState.textOverrides.removeValue(forKey: audio.id)
+                } else {
+                    draftState.textOverrides[audio.id] = newText
+                }
             }
         )
     }
 
-    private func commitInsertedDraft(_ draft: InsertedAudioDraft) {
-        let text = insertedDrafts.first(where: { $0.id == draft.id })?.text ?? draft.text
+    private func draftTextBinding(for draftID: UUID) -> Binding<String> {
+        Binding(
+            get: {
+                draftState.insertedDrafts.first(where: { $0.id == draftID })?.text ?? ""
+            },
+            set: { newText in
+                guard let index = draftState.insertedDrafts.firstIndex(where: { $0.id == draftID }) else { return }
+                draftState.insertedDrafts[index].text = newText
+            }
+        )
+    }
+
+    private func insertedDraftSelectionBinding(for draftID: UUID) -> Binding<Bool> {
+        Binding(
+            get: {
+                draftState.insertedDrafts.first(where: { $0.id == draftID })?.isSelected ?? false
+            },
+            set: { isSelected in
+                guard let index = draftState.insertedDrafts.firstIndex(where: { $0.id == draftID }) else { return }
+                draftState.insertedDrafts[index].isSelected = isSelected
+            }
+        )
+    }
+
+    private func commitInsertedDraft(_ draft: PendingGeneratedAudioDraft) {
+        let text = draftState.insertedDrafts.first(where: { $0.id == draft.id })?.text ?? draft.text
         guard let insertedID = store.commitInsertedGeneratedAudio(after: draft.afterAudioID, text: text) else { return }
-        insertedDrafts.removeAll { $0.id == draft.id }
+        draftState.insertedDrafts.removeAll { $0.id == draft.id }
         store.regenerateGeneratedAudio(insertedID)
     }
 }
@@ -274,22 +313,11 @@ private enum GeneratedAudioReviewLayout {
     static let rowPadding: CGFloat = 10
 }
 
-private struct InsertedAudioDraft: Identifiable, Equatable {
-    let id: UUID
-    let afterAudioID: GeneratedAudio.ID
-    var text: String
-
-    init(id: UUID = UUID(), afterAudioID: GeneratedAudio.ID, text: String = "") {
-        self.id = id
-        self.afterAudioID = afterAudioID
-        self.text = text
-    }
-}
-
 private struct InsertedAudioDraftRow: View {
     let ordinal: Int
     let isRunning: Bool
     @Binding var text: String
+    @Binding var isSelected: Bool
     var generate: () -> Void
     var delete: () -> Void
     @Environment(\.themePalette) private var palette
@@ -301,10 +329,9 @@ private struct InsertedAudioDraftRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            Toggle("", isOn: .constant(false))
+            Toggle("", isOn: $isSelected)
                 .labelsHidden()
-                .disabled(true)
-                .opacity(0.35)
+                .disabled(isRunning || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Text(String(format: "%02d", ordinal))
                 .font(.caption.monospacedDigit().weight(.semibold))
@@ -360,6 +387,7 @@ private struct InsertedAudioDraftRow: View {
 
 private struct GeneratedAudioRow: View {
     let audio: GeneratedAudio
+    @Binding var draftText: String
     let isRunning: Bool
     let isPlaying: Bool
     let playbackProgress: Double
@@ -372,11 +400,11 @@ private struct GeneratedAudioRow: View {
     var export: () -> Void
     var delete: () -> Void
     @Environment(\.themePalette) private var palette
-    @State private var draftText: String
     @State private var isHovered = false
 
     init(
         audio: GeneratedAudio,
+        draftText: Binding<String>,
         isRunning: Bool,
         isPlaying: Bool,
         playbackProgress: Double,
@@ -390,6 +418,7 @@ private struct GeneratedAudioRow: View {
         delete: @escaping () -> Void
     ) {
         self.audio = audio
+        _draftText = draftText
         self.isRunning = isRunning
         self.isPlaying = isPlaying
         self.playbackProgress = playbackProgress
@@ -401,7 +430,6 @@ private struct GeneratedAudioRow: View {
         self.insertBelow = insertBelow
         self.export = export
         self.delete = delete
-        _draftText = State(initialValue: audio.text)
     }
 
     private var canUseAudio: Bool {
@@ -528,9 +556,6 @@ private struct GeneratedAudioRow: View {
                         .stroke(palette.border, lineWidth: 1)
                 }
                 .disabled(isRunning)
-                .onChange(of: audio.text) {
-                    draftText = audio.text
-                }
 
             AudioWaveformView(
                 peaks: audio.waveformPeaks,

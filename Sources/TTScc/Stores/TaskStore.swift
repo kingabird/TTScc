@@ -610,13 +610,22 @@ public final class TaskStore {
         }
     }
 
-    public func regenerateSelectedGeneratedAudios() {
-        guard phase != .generatingSegments && phase != .concatenating else { return }
+    @discardableResult
+    public func regenerateSelectedGeneratedAudios(
+        request: GeneratedAudioRegenerationRequest = .init()
+    ) -> Bool {
+        guard phase != .generatingSegments && phase != .concatenating else { return false }
+
+        guard !generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            failValidation("Choose a voice audio file before generating.")
+            saveCurrentProject()
+            return false
+        }
+
+        applySelectedRegenerationRequest(request)
 
         let selectedPairs = generatedAudios.compactMap { audio -> (audio: GeneratedAudio, segment: Segment)? in
             guard audio.isSelected,
-                  audio.status == .completed,
-                  audio.audioPath != nil,
                   let segment = segments.first(where: { $0.id == audio.segmentID }),
                   !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return nil
@@ -625,15 +634,9 @@ public final class TaskStore {
         }
 
         guard !selectedPairs.isEmpty else {
-            failValidation("至少选择一条已生成音频后再重新生成。")
+            failValidation("至少选择一条可生成的音频后再重新生成。")
             saveCurrentProject()
-            return
-        }
-
-        guard !generationSettings.voicePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            failValidation("Choose a voice audio file before generating.")
-            saveCurrentProject()
-            return
+            return false
         }
 
         errorMessage = nil
@@ -685,6 +688,52 @@ public final class TaskStore {
             currentSegmentIndex = nil
             saveCurrentProject()
         }
+
+        return true
+    }
+
+    private func applySelectedRegenerationRequest(_ request: GeneratedAudioRegenerationRequest) {
+        for (audioID, text) in request.textOverrides {
+            guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == audioID }),
+                  generatedAudios[audioIndex].isSelected else { continue }
+            let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedText.isEmpty else { continue }
+
+            generatedAudios[audioIndex].text = trimmedText
+            let segmentID = generatedAudios[audioIndex].segmentID
+            if let segmentIndex = segments.firstIndex(where: { $0.id == segmentID }) {
+                segments[segmentIndex].text = trimmedText
+            }
+        }
+
+        var insertionAnchorByOriginalAudioID: [GeneratedAudio.ID: GeneratedAudio.ID] = [:]
+        for draft in request.insertedDrafts {
+            let trimmedText = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard draft.isSelected, !trimmedText.isEmpty else { continue }
+
+            let insertionAnchor = insertionAnchorByOriginalAudioID[draft.afterAudioID] ?? draft.afterAudioID
+            guard let audioIndex = generatedAudios.firstIndex(where: { $0.id == insertionAnchor }) else { continue }
+
+            let currentAudio = generatedAudios[audioIndex]
+            let newSegment = Segment(text: trimmedText)
+            if let segmentIndex = segments.firstIndex(where: { $0.id == currentAudio.segmentID }) {
+                segments.insert(newSegment, at: segments.index(after: segmentIndex))
+            } else {
+                segments.append(newSegment)
+            }
+
+            let newAudio = GeneratedAudio(
+                segmentID: newSegment.id,
+                ordinal: audioIndex + 2,
+                text: trimmedText,
+                audioPath: nil,
+                isSelected: true,
+                status: .pending
+            )
+            generatedAudios.insert(newAudio, at: generatedAudios.index(after: audioIndex))
+            insertionAnchorByOriginalAudioID[draft.afterAudioID] = newAudio.id
+        }
+        renumberGeneratedAudios()
     }
 
     public func exportGeneratedAudio(_ audioID: GeneratedAudio.ID, to destinationURL: URL) throws {

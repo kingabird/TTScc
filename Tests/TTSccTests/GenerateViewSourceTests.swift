@@ -244,8 +244,33 @@ final class GenerateViewSourceTests: XCTestCase {
             "GenerateView should expose a selected-audio regeneration action with the current count."
         )
         XCTAssertTrue(
-            source.contains("store.regenerateSelectedGeneratedAudios()"),
-            "The selected-audio action should invoke the targeted TaskStore operation."
+            source.contains("regenerateSelectedAudios()"),
+            "The selected-audio action should submit both staged text and inserted drafts."
+        )
+        XCTAssertTrue(
+            source.contains("hasSelectedAudioAwaitingGeneration"),
+            "Concatenation should remain unavailable while selected staged content has no generated audio."
+        )
+        XCTAssertTrue(
+            source.contains("draftState: $audioReviewDraftState"),
+            "GenerateView should share staged review edits with the footer regeneration action."
+        )
+    }
+
+    func testInsertedAudioDraftsParticipateInSelectionAndBatchRegeneration() throws {
+        let source = try generatedAudioReviewSource()
+
+        XCTAssertTrue(
+            source.contains("@Binding var draftState: AudioReviewDraftState"),
+            "The audio review should keep staged edits in shared state instead of row-local state."
+        )
+        XCTAssertTrue(
+            source.contains("Toggle(\"\", isOn: $isSelected)"),
+            "Inserted drafts should expose a real selection checkbox."
+        )
+        XCTAssertTrue(
+            source.contains("PendingGeneratedAudioDraft(afterAudioID: audio.id)"),
+            "New rows should enter the shared pending-draft collection for batch generation."
         )
     }
 

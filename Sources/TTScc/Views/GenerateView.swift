@@ -6,6 +6,7 @@ struct GenerateView: View {
     @Environment(\.themePalette) private var palette
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
+    @State private var audioReviewDraftState = AudioReviewDraftState()
     @State private var isConfirmingRegenerateAll = false
     @State private var isConfirmingRegenerateSelected = false
 
@@ -20,15 +21,35 @@ struct GenerateView: View {
     }
 
     private var canConcatenate: Bool {
-        !isRunning && store.generatedAudios.contains {
+        !isRunning
+            && !hasSelectedAudioAwaitingGeneration
+            && store.generatedAudios.contains {
             $0.isSelected && $0.status == .completed && $0.audioPath != nil
         }
     }
 
     private var selectedRegenerationCount: Int {
-        store.generatedAudios.filter {
-            $0.isSelected && $0.status == .completed && $0.audioPath != nil
+        store.generatedAudios.filter { audio in
+            audio.isSelected
+                && store.segments.contains { segment in
+                    segment.id == audio.segmentID
+                        && !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+        }.count + audioReviewDraftState.insertedDrafts.filter {
+            $0.isSelected && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
+    }
+
+    private var hasSelectedAudioAwaitingGeneration: Bool {
+        audioReviewDraftState.insertedDrafts.contains {
+            $0.isSelected && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } || store.generatedAudios.contains { audio in
+            guard audio.isSelected else { return false }
+            let hasEditedText = audioReviewDraftState.textOverrides[audio.id]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) != audio.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                ?? false
+            return hasEditedText || audio.status != .completed || audio.audioPath == nil
+        }
     }
 
     private var canRegenerateSelected: Bool {
@@ -74,7 +95,7 @@ struct GenerateView: View {
             titleVisibility: .visible
         ) {
             Button("重新生成已选", role: .destructive) {
-                store.regenerateSelectedGeneratedAudios()
+                regenerateSelectedAudios()
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -197,6 +218,7 @@ struct GenerateView: View {
                     if !store.generatedAudios.isEmpty {
                         GeneratedAudioReviewView(
                             store: store,
+                            draftState: $audioReviewDraftState,
                             pendingDeleteAudio: $pendingDeleteAudio,
                             actionError: $actionError,
                             scrollToGeneratedAudio: { audioID in
@@ -224,6 +246,18 @@ struct GenerateView: View {
                 .padding(.bottom, 24)
             }
         }
+    }
+
+    private func regenerateSelectedAudios() {
+        let selectedAudioIDs = Set(
+            store.generatedAudios
+                .filter(\.isSelected)
+                .map(\.id)
+        )
+        guard store.regenerateSelectedGeneratedAudios(
+            request: audioReviewDraftState.regenerationRequest()
+        ) else { return }
+        audioReviewDraftState.removeSubmittedSelections(selectedAudioIDs: selectedAudioIDs)
     }
 
     private var synthesisStatusModule: some View {
