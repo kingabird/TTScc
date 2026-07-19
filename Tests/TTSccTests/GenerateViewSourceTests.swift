@@ -255,6 +255,10 @@ final class GenerateViewSourceTests: XCTestCase {
             source.contains("draftState: $audioReviewDraftState"),
             "GenerateView should share staged review edits with the footer regeneration action."
         )
+        XCTAssertTrue(
+            source.contains("TextDocumentExportActions.exportSelectedTranscript"),
+            "GenerateView should export the current selected review transcript, including staged edits."
+        )
     }
 
     func testInsertedAudioDraftsParticipateInSelectionAndBatchRegeneration() throws {

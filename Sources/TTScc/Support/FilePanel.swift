@@ -25,4 +25,11 @@ enum FilePanel {
         panel.allowedContentTypes = [.wav]
         return panel.runModal() == .OK ? panel.url : nil
     }
+
+    static func savePlainText(defaultName: String) -> URL? {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = defaultName
+        panel.allowedContentTypes = [.plainText]
+        return panel.runModal() == .OK ? panel.url : nil
+    }
 }

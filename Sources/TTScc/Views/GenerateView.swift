@@ -149,6 +149,24 @@ struct GenerateView: View {
 
                 if hasGeneratedAudios {
                     Button {
+                        TextDocumentExportActions.exportSelectedTranscript(
+                            from: store,
+                            draftState: audioReviewDraftState
+                        ) { message in
+                            actionError = message
+                        }
+                    } label: {
+                        Label("导出所选文稿", systemImage: "doc.text")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(
+                        !TextDocumentExportActions.hasSelectedTranscript(
+                            generatedAudios: store.generatedAudios,
+                            draftState: audioReviewDraftState
+                        )
+                    )
+
+                    Button {
                         store.startConcatenation()
                     } label: {
                         Label(store.phase == .completed ? "重新合成所选" : "合成所选", systemImage: "waveform.path")
