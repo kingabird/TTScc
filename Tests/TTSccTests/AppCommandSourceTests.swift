@@ -16,15 +16,15 @@ final class AppCommandSourceTests: XCTestCase {
         let source = try appSource()
 
         XCTAssertTrue(
-            source.contains("Button(\"导出合成\")"),
+            source.contains("Button(\"导出合成音频\")"),
             "The File menu should expose exporting the final combined audio."
         )
         XCTAssertTrue(
-            source.contains("Button(\"导出所选\")"),
+            source.contains("Button(\"导出所选音频\")"),
             "The File menu should expose exporting selected generated segment audio."
         )
         XCTAssertTrue(
-            source.contains("Button(\"导出全部\")"),
+            source.contains("Button(\"导出全部音频\")"),
             "The File menu should expose exporting all generated segment audio."
         )
         XCTAssertTrue(

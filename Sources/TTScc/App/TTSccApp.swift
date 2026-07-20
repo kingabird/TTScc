@@ -56,21 +56,21 @@ struct TTSccApp: App {
 
                 Divider()
 
-                Button("导出合成") {
+                Button("导出合成音频") {
                     AudioExportActions.exportFinalAudio(from: store) { message in
                         store.errorMessage = message
                     }
                 }
                 .disabled(store.finalOutputPath == nil)
 
-                Button("导出所选") {
+                Button("导出所选音频") {
                     AudioExportActions.exportGeneratedAudios(from: store, includeAll: false) { message in
                         store.errorMessage = message
                     }
                 }
                 .disabled(!hasSelectedGeneratedAudio)
 
-                Button("导出全部") {
+                Button("导出全部音频") {
                     AudioExportActions.exportGeneratedAudios(from: store, includeAll: true) { message in
                         store.errorMessage = message
                     }

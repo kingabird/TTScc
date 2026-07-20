@@ -134,7 +134,7 @@ private struct WorkspaceExportButton: View {
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 WorkspaceExportRow(
-                    title: "导出合成",
+                    title: "导出合成音频",
                     systemImage: "waveform.path.badge.plus",
                     isDisabled: store.finalOutputPath == nil
                 ) {
@@ -159,7 +159,7 @@ private struct WorkspaceExportButton: View {
                 }
 
                 WorkspaceExportRow(
-                    title: "导出所选",
+                    title: "导出所选音频",
                     systemImage: "checklist.checked",
                     isDisabled: selectedGeneratedAudioCount == 0
                 ) {
@@ -170,7 +170,7 @@ private struct WorkspaceExportButton: View {
                 }
 
                 WorkspaceExportRow(
-                    title: "导出全部",
+                    title: "导出全部音频",
                     systemImage: "tray.and.arrow.up",
                     isDisabled: !hasCompletedAudio
                 ) {
