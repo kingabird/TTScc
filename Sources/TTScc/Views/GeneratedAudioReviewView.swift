@@ -46,12 +46,7 @@ struct GeneratedAudioReviewView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Toggle(isOn: Binding(
                     get: { isAllSelectableAudioSelected },
-                    set: { isSelected in
-                        store.setAllGeneratedAudioSelection(isSelected)
-                        for index in draftState.insertedDrafts.indices where selectableInsertedDrafts.contains(where: { $0.id == draftState.insertedDrafts[index].id }) {
-                            draftState.insertedDrafts[index].isSelected = isSelected
-                        }
-                    }
+                    set: setAllSelectableAudioSelection
                 )) {
                     Text("全选")
                 }
@@ -125,6 +120,16 @@ struct GeneratedAudioReviewView: View {
                         )
                     }
                 }
+            }
+
+            HStack {
+                Spacer()
+
+                Button("全选") {
+                    setAllSelectableAudioSelection(true)
+                }
+                .buttonStyle(.bordered)
+                .disabled(selectableAudioCount == 0 || isAllSelectableAudioSelected)
             }
         }
         .onDisappear {
@@ -245,6 +250,13 @@ struct GeneratedAudioReviewView: View {
     private func playableSound(for audio: GeneratedAudio) -> NSSound? {
         guard canSelect(audio), let audioPath = audio.audioPath else { return nil }
         return NSSound(contentsOfFile: audioPath, byReference: true)
+    }
+
+    private func setAllSelectableAudioSelection(_ isSelected: Bool) {
+        store.setAllGeneratedAudioSelection(isSelected)
+        for index in draftState.insertedDrafts.indices where selectableInsertedDrafts.contains(where: { $0.id == draftState.insertedDrafts[index].id }) {
+            draftState.insertedDrafts[index].isSelected = isSelected
+        }
     }
 
     private func canSelect(_ audio: GeneratedAudio) -> Bool {

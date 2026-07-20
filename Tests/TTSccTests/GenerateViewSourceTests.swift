@@ -239,6 +239,14 @@ final class GenerateViewSourceTests: XCTestCase {
             source.contains("isConfirmingRegenerateSelected"),
             "GenerateView should confirm the destructive replacement of selected audio rows."
         )
+        XCTAssertFalse(
+            source.contains("isConfirmingRegenerateAll"),
+            "Selected regeneration should be the only regeneration action."
+        )
+        XCTAssertFalse(
+            source.contains("重新生成全部"),
+            "Selecting every row should replace the separate regenerate-all action."
+        )
         XCTAssertTrue(
             source.contains("Label(\"重新生成已选 \\(selectedRegenerationCount)\", systemImage: \"arrow.clockwise\")"),
             "GenerateView should expose a selected-audio regeneration action with the current count."
@@ -275,6 +283,10 @@ final class GenerateViewSourceTests: XCTestCase {
         XCTAssertTrue(
             source.contains("PendingGeneratedAudioDraft(afterAudioID: audio.id)"),
             "New rows should enter the shared pending-draft collection for batch generation."
+        )
+        XCTAssertTrue(
+            source.contains("Button(\"全选\")"),
+            "The review list should provide a bottom select-all action after its rows."
         )
     }
 

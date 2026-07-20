@@ -6,7 +6,6 @@ struct GenerateView: View {
     @Environment(\.themePalette) private var palette
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
-    @State private var isConfirmingRegenerateAll = false
     @State private var isConfirmingRegenerateSelected = false
 
     private var canStart: Bool {
@@ -75,18 +74,6 @@ struct GenerateView: View {
         }
         .onAppear {
             store.refreshVoicePresets()
-        }
-        .confirmationDialog(
-            "重新生成全部音频？",
-            isPresented: $isConfirmingRegenerateAll,
-            titleVisibility: .visible
-        ) {
-            Button("重新生成全部", role: .destructive) {
-                store.startGeneration()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("会覆盖当前已生成的分段音频。最终合成音频需要重新合成。")
         }
         .confirmationDialog(
             "重新生成已选 \(selectedRegenerationCount) 条音频？",
@@ -160,16 +147,8 @@ struct GenerateView: View {
                     } label: {
                         Label("重新生成已选 \(selectedRegenerationCount)", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(!canRegenerateSelected)
-
-                    Button {
-                        isConfirmingRegenerateAll = true
-                    } label: {
-                        Label("重新生成全部", systemImage: "arrow.clockwise")
-                    }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!canStart)
+                    .disabled(!canRegenerateSelected)
                 } else {
                     Button {
                         store.startGeneration()
