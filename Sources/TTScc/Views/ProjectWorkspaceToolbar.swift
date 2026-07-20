@@ -145,20 +145,6 @@ private struct WorkspaceExportButton: View {
                 }
 
                 WorkspaceExportRow(
-                    title: "导出所选文稿",
-                    systemImage: "doc.text",
-                    isDisabled: !hasSelectedTranscript
-                ) {
-                    isPresented = false
-                    TextDocumentExportActions.exportSelectedTranscript(
-                        from: store,
-                        draftState: store.audioReviewDraftState
-                    ) { message in
-                        store.errorMessage = message
-                    }
-                }
-
-                WorkspaceExportRow(
                     title: "导出所选音频",
                     systemImage: "checklist.checked",
                     isDisabled: selectedGeneratedAudioCount == 0
@@ -176,6 +162,20 @@ private struct WorkspaceExportButton: View {
                 ) {
                     isPresented = false
                     AudioExportActions.exportGeneratedAudios(from: store, includeAll: true) { message in
+                        store.errorMessage = message
+                    }
+                }
+
+                WorkspaceExportRow(
+                    title: "导出所选文稿",
+                    systemImage: "doc.text",
+                    isDisabled: !hasSelectedTranscript
+                ) {
+                    isPresented = false
+                    TextDocumentExportActions.exportSelectedTranscript(
+                        from: store,
+                        draftState: store.audioReviewDraftState
+                    ) { message in
                         store.errorMessage = message
                     }
                 }

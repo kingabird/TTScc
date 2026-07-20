@@ -37,6 +37,13 @@ struct GeneratedAudioReviewView: View {
         selectableAudioCount > 0 && selectedAudioCount == selectableAudioCount
     }
 
+    private var allSelectableAudioSelection: Binding<Bool> {
+        Binding(
+            get: { isAllSelectableAudioSelected },
+            set: setAllSelectableAudioSelection
+        )
+    }
+
     private var playableAudioIDs: [GeneratedAudio.ID] {
         store.generatedAudios.filter(canSelect).map(\.id)
     }
@@ -44,10 +51,7 @@ struct GeneratedAudioReviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Toggle(isOn: Binding(
-                    get: { isAllSelectableAudioSelected },
-                    set: setAllSelectableAudioSelection
-                )) {
+                Toggle(isOn: allSelectableAudioSelection) {
                     Text("全选")
                 }
                 .toggleStyle(.checkbox)
@@ -122,15 +126,12 @@ struct GeneratedAudioReviewView: View {
                 }
             }
 
-            HStack {
-                Spacer()
-
-                Button("全选") {
-                    setAllSelectableAudioSelection(true)
-                }
-                .buttonStyle(.bordered)
-                .disabled(selectableAudioCount == 0 || isAllSelectableAudioSelected)
+            Toggle(isOn: allSelectableAudioSelection) {
+                Text("全选")
             }
+            .toggleStyle(.checkbox)
+            .disabled(selectableAudioCount == 0)
+            .padding(.leading, GeneratedAudioReviewLayout.rowPadding)
         }
         .onDisappear {
             playbackController.stop()

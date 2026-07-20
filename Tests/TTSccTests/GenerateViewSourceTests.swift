@@ -285,8 +285,12 @@ final class GenerateViewSourceTests: XCTestCase {
             "New rows should enter the shared pending-draft collection for batch generation."
         )
         XCTAssertTrue(
+            source.contains("Toggle(isOn: allSelectableAudioSelection)"),
+            "The review list should provide a bottom select-all checkbox after its rows."
+        )
+        XCTAssertFalse(
             source.contains("Button(\"全选\")"),
-            "The review list should provide a bottom select-all action after its rows."
+            "The bottom select-all control should match the checkbox style used at the top."
         )
     }
 
