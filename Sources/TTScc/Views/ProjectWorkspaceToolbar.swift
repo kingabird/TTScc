@@ -118,6 +118,13 @@ private struct WorkspaceExportButton: View {
         store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
     }
 
+    private var hasSelectedTranscript: Bool {
+        TextDocumentExportActions.hasSelectedTranscript(
+            generatedAudios: store.generatedAudios,
+            draftState: store.audioReviewDraftState
+        )
+    }
+
     var body: some View {
         Button {
             isPresented.toggle()
@@ -133,6 +140,20 @@ private struct WorkspaceExportButton: View {
                 ) {
                     isPresented = false
                     AudioExportActions.exportFinalAudio(from: store) { message in
+                        store.errorMessage = message
+                    }
+                }
+
+                WorkspaceExportRow(
+                    title: "导出所选文稿",
+                    systemImage: "doc.text",
+                    isDisabled: !hasSelectedTranscript
+                ) {
+                    isPresented = false
+                    TextDocumentExportActions.exportSelectedTranscript(
+                        from: store,
+                        draftState: store.audioReviewDraftState
+                    ) { message in
                         store.errorMessage = message
                     }
                 }

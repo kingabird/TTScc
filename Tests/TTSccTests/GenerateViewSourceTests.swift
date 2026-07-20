@@ -252,12 +252,12 @@ final class GenerateViewSourceTests: XCTestCase {
             "Concatenation should remain unavailable while selected staged content has no generated audio."
         )
         XCTAssertTrue(
-            source.contains("draftState: $audioReviewDraftState"),
-            "GenerateView should share staged review edits with the footer regeneration action."
+            source.contains("draftState: $store.audioReviewDraftState"),
+            "GenerateView should share staged review edits through TaskStore."
         )
-        XCTAssertTrue(
-            source.contains("TextDocumentExportActions.exportSelectedTranscript"),
-            "GenerateView should export the current selected review transcript, including staged edits."
+        XCTAssertFalse(
+            source.contains("Label(\"导出所选文稿\", systemImage: \"doc.text\")"),
+            "Selected transcript export should live in the shared toolbar export menu, not the page footer."
         )
     }
 

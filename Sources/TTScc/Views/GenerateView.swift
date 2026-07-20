@@ -6,7 +6,6 @@ struct GenerateView: View {
     @Environment(\.themePalette) private var palette
     @State private var pendingDeleteAudio: GeneratedAudio?
     @State private var actionError: String?
-    @State private var audioReviewDraftState = AudioReviewDraftState()
     @State private var isConfirmingRegenerateAll = false
     @State private var isConfirmingRegenerateSelected = false
 
@@ -35,17 +34,17 @@ struct GenerateView: View {
                     segment.id == audio.segmentID
                         && !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }
-        }.count + audioReviewDraftState.insertedDrafts.filter {
+        }.count + store.audioReviewDraftState.insertedDrafts.filter {
             $0.isSelected && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }.count
     }
 
     private var hasSelectedAudioAwaitingGeneration: Bool {
-        audioReviewDraftState.insertedDrafts.contains {
+        store.audioReviewDraftState.insertedDrafts.contains {
             $0.isSelected && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         } || store.generatedAudios.contains { audio in
             guard audio.isSelected else { return false }
-            let hasEditedText = audioReviewDraftState.textOverrides[audio.id]
+            let hasEditedText = store.audioReviewDraftState.textOverrides[audio.id]
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) != audio.text.trimmingCharacters(in: .whitespacesAndNewlines) }
                 ?? false
             return hasEditedText || audio.status != .completed || audio.audioPath == nil
@@ -149,24 +148,6 @@ struct GenerateView: View {
 
                 if hasGeneratedAudios {
                     Button {
-                        TextDocumentExportActions.exportSelectedTranscript(
-                            from: store,
-                            draftState: audioReviewDraftState
-                        ) { message in
-                            actionError = message
-                        }
-                    } label: {
-                        Label("导出所选文稿", systemImage: "doc.text")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(
-                        !TextDocumentExportActions.hasSelectedTranscript(
-                            generatedAudios: store.generatedAudios,
-                            draftState: audioReviewDraftState
-                        )
-                    )
-
-                    Button {
                         store.startConcatenation()
                     } label: {
                         Label(store.phase == .completed ? "重新合成所选" : "合成所选", systemImage: "waveform.path")
@@ -236,7 +217,7 @@ struct GenerateView: View {
                     if !store.generatedAudios.isEmpty {
                         GeneratedAudioReviewView(
                             store: store,
-                            draftState: $audioReviewDraftState,
+                            draftState: $store.audioReviewDraftState,
                             pendingDeleteAudio: $pendingDeleteAudio,
                             actionError: $actionError,
                             scrollToGeneratedAudio: { audioID in
@@ -273,9 +254,9 @@ struct GenerateView: View {
                 .map(\.id)
         )
         guard store.regenerateSelectedGeneratedAudios(
-            request: audioReviewDraftState.regenerationRequest()
+            request: store.audioReviewDraftState.regenerationRequest()
         ) else { return }
-        audioReviewDraftState.removeSubmittedSelections(selectedAudioIDs: selectedAudioIDs)
+        store.audioReviewDraftState.removeSubmittedSelections(selectedAudioIDs: selectedAudioIDs)
     }
 
     private var synthesisStatusModule: some View {

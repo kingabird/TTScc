@@ -8,7 +8,7 @@ final class AppCommandSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("Button(\"打开\")"))
         XCTAssertTrue(source.contains("Menu(\"最近项目\")"))
         XCTAssertTrue(source.contains("Button(\"后端设置\")"))
-        XCTAssertTrue(source.contains("Menu(\"导出\")"))
+        XCTAssertFalse(source.contains("Menu(\"导出\")"))
         XCTAssertFalse(source.contains("Button(\"导入\")"))
     }
 
@@ -30,6 +30,10 @@ final class AppCommandSourceTests: XCTestCase {
         XCTAssertTrue(
             source.contains("AudioExportActions.exportFinalAudio"),
             "Menu export commands should reuse shared export actions."
+        )
+        XCTAssertTrue(
+            source.contains("Button(\"导出所选文稿\")"),
+            "The File menu should expose selected transcript export at the top level."
         )
     }
 

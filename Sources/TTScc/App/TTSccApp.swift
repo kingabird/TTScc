@@ -56,28 +56,36 @@ struct TTSccApp: App {
 
                 Divider()
 
-                Menu("导出") {
-                    Button("导出合成") {
-                        AudioExportActions.exportFinalAudio(from: store) { message in
-                            store.errorMessage = message
-                        }
+                Button("导出合成") {
+                    AudioExportActions.exportFinalAudio(from: store) { message in
+                        store.errorMessage = message
                     }
-                    .disabled(store.finalOutputPath == nil)
-
-                    Button("导出所选") {
-                        AudioExportActions.exportGeneratedAudios(from: store, includeAll: false) { message in
-                            store.errorMessage = message
-                        }
-                    }
-                    .disabled(!hasSelectedGeneratedAudio)
-
-                    Button("导出全部") {
-                        AudioExportActions.exportGeneratedAudios(from: store, includeAll: true) { message in
-                            store.errorMessage = message
-                        }
-                    }
-                    .disabled(!hasCompletedAudio)
                 }
+                .disabled(store.finalOutputPath == nil)
+
+                Button("导出所选") {
+                    AudioExportActions.exportGeneratedAudios(from: store, includeAll: false) { message in
+                        store.errorMessage = message
+                    }
+                }
+                .disabled(!hasSelectedGeneratedAudio)
+
+                Button("导出全部") {
+                    AudioExportActions.exportGeneratedAudios(from: store, includeAll: true) { message in
+                        store.errorMessage = message
+                    }
+                }
+                .disabled(!hasCompletedAudio)
+
+                Button("导出所选文稿") {
+                    TextDocumentExportActions.exportSelectedTranscript(
+                        from: store,
+                        draftState: store.audioReviewDraftState
+                    ) { message in
+                        store.errorMessage = message
+                    }
+                }
+                .disabled(!hasSelectedTranscript)
             }
         }
 
@@ -127,6 +135,13 @@ struct TTSccApp: App {
 
     private var hasCompletedAudio: Bool {
         store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
+    }
+
+    private var hasSelectedTranscript: Bool {
+        TextDocumentExportActions.hasSelectedTranscript(
+            generatedAudios: store.generatedAudios,
+            draftState: store.audioReviewDraftState
+        )
     }
 }
 

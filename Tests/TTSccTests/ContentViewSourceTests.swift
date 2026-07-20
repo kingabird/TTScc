@@ -159,6 +159,10 @@ final class ContentViewSourceTests: XCTestCase {
             source.contains("AudioExportActions.exportFinalAudio"),
             "The window toolbar export menu should reuse shared export actions."
         )
+        XCTAssertTrue(
+            source.contains("TextDocumentExportActions.exportSelectedTranscript"),
+            "The window toolbar export menu should include selected transcript export."
+        )
     }
 
     func testWorkspaceHeaderUsesWindowToolbarInsteadOfContentInset() throws {

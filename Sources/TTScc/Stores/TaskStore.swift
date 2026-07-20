@@ -27,6 +27,7 @@ public final class TaskStore {
     public var totalSegments: Int
     public var currentSegmentPreview: String
     public var generatedAudios: [GeneratedAudio]
+    var audioReviewDraftState: AudioReviewDraftState
     public var logs: [String]
     public var finalOutputPath: String?
     public var errorMessage: String?
@@ -70,6 +71,7 @@ public final class TaskStore {
         self.totalSegments = 0
         self.currentSegmentPreview = ""
         self.generatedAudios = []
+        self.audioReviewDraftState = AudioReviewDraftState()
         self.logs = []
         self.finalOutputPath = nil
         self.errorMessage = nil
@@ -99,6 +101,7 @@ public final class TaskStore {
         totalSegments = 0
         currentSegmentPreview = ""
         generatedAudios = []
+        audioReviewDraftState = AudioReviewDraftState()
         logs = []
         finalOutputPath = nil
         errorMessage = nil
@@ -910,6 +913,7 @@ public final class TaskStore {
         totalSegments = snapshot.totalSegments
         currentSegmentPreview = snapshot.currentSegmentPreview
         generatedAudios = snapshot.generatedAudios
+        audioReviewDraftState = AudioReviewDraftState()
         finalOutputPath = snapshot.finalOutputPath
         errorMessage = snapshot.errorMessage
         logs = snapshot.logs
@@ -933,6 +937,7 @@ public final class TaskStore {
         totalSegments = 0
         currentSegmentPreview = ""
         generatedAudios = []
+        audioReviewDraftState = AudioReviewDraftState()
         finalOutputPath = nil
         errorMessage = nil
         logs = []
