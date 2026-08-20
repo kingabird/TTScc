@@ -70,7 +70,7 @@ TTScc 当前通过本机 `/path/to/index-tts` 的 `.venv` 调用 `indextts.cli_v
 - 根据 payload 中的后端版本导入 `indextts.infer_v2.IndexTTS2` 或 `indextts.infer_v2_5.IndexTTS2`。
 - 每次任务只加载一次模型，再按 TTScc 已拆分的分段顺序生成音频。
 - 把现有音色、情绪来源、情绪权重和采样参数映射到对应版本的 Python API。
-- IndexTTS 2.5 固定传入 `lang="ZH"`，并把 TTScc 的速度参数映射到 `duration_factor`；IndexTTS 2 维持现有参数语义。
+- IndexTTS 2.5 固定传入 `lang="ZH"` 和 `duration_factor=1.0`；IndexTTS 2 维持现有参数语义。TTScc 当前没有速度参数，本次不扩展速度控制界面。
 - 将模型的普通输出隔离为日志，避免破坏 TTScc 要求的 JSONL 事件流。
 - 使用明确退出码和错误文本报告导入失败、模型缺失、设备不可用和生成失败。
 
@@ -92,7 +92,7 @@ TTScc 当前通过本机 `/path/to/index-tts` 的 `.venv` 调用 `indextts.cli_v
 - 当前版本设置为 IndexTTS 2。
 - IndexTTS 2.5 使用预设路径，但不会在读取设置时创建目录、下载模型或切换版本。
 
-后端设置界面提供版本选择，并只编辑当前版本对应的目录。状态检查需要区分：Python 不存在、模型目录不存在、配置文件不匹配版本，以及适配脚本无法导入对应模块。
+后端设置界面提供版本选择，并只编辑当前版本对应的目录。状态检查需要区分：Python 不存在、模型目录不存在、配置文件不匹配版本、适配脚本不存在，以及对应版本的模块入口文件不存在。真正的 Python import 错误由适配器在生成时报告，设置页不加载 Torch 或模型。
 
 项目快照不保存后端版本；版本是本机应用设置。切换版本不会创建新项目或修改原项目内容，只影响后续生成任务。
 
