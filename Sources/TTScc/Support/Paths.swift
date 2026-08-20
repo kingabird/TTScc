@@ -29,6 +29,10 @@ enum AppPaths {
         return fallback
     }
 
+    static var backendAdapterScript: URL {
+        backendScript.deletingLastPathComponent().appendingPathComponent("ttscc_indextts_adapter.py")
+    }
+
     static var applicationSupportDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("TTScc", isDirectory: true)

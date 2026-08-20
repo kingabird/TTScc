@@ -78,7 +78,14 @@ def inference_kwargs(version: str, row: dict, output_path: Path, generation: dic
         kwargs["use_emo_text"] = True
         kwargs["emo_text"] = row["emotion_text"]
     elif row.get("emotion_vector") is not None:
-        kwargs["emo_vector"] = row["emotion_vector"]
+        emotion_vector = row["emotion_vector"]
+        if isinstance(emotion_vector, str):
+            emotion_vector = json.loads(emotion_vector)
+        if not isinstance(emotion_vector, list) or not all(
+            isinstance(value, (int, float)) for value in emotion_vector
+        ):
+            raise ValueError("Emotion vector must be a JSON array of numbers")
+        kwargs["emo_vector"] = emotion_vector
 
     if emotion_sources and row.get("emotion_weight") is not None:
         kwargs["emo_alpha"] = row["emotion_weight"]

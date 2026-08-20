@@ -133,6 +133,28 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(store.generationSettings.device, "auto")
     }
 
+    func testBackendVersionSwitchPreservesAndPersistsEachRuntime() throws {
+        let settingsURL = temporaryBackendSettingsURL()
+        let backendSettingsStore = BackendSettingsStore(fileURL: settingsURL)
+        let store = makeStore(backendSettingsStore: backendSettingsStore)
+
+        store.updateBackendIndexTTSRootPath("/tmp/index-tts-v2")
+        store.updateBackendModelDirectoryPath("/tmp/models-v2")
+        store.selectBackendVersion(.v2_5)
+        store.updateBackendIndexTTSRootPath("/tmp/index-tts-2.5")
+        store.updateBackendModelDirectoryPath("/tmp/models-2.5")
+
+        XCTAssertEqual(store.backendSettings.selectedVersion, .v2_5)
+        XCTAssertEqual(store.backendSettings.indexTTS25.rootPath, "/tmp/index-tts-2.5")
+        XCTAssertEqual(store.backendSettings.indexTTS25.modelDirectoryPath, "/tmp/models-2.5")
+
+        store.selectBackendVersion(.v2)
+
+        XCTAssertEqual(store.backendSettings.indexTTSRootPath, "/tmp/index-tts-v2")
+        XCTAssertEqual(store.backendSettings.defaultModelDirectoryPath, "/tmp/models-v2")
+        XCTAssertEqual(try backendSettingsStore.load(), store.backendSettings)
+    }
+
     func testStartingNewProjectCancelsRunningGeneration() {
         let runner = FakePythonJobRunner()
         let store = makeStore(runner: runner)

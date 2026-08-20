@@ -95,7 +95,7 @@ def test_run_generation_routes_version_and_loads_model_once(
             {"use_emo_text": True, "emo_text": "开心", "emo_alpha": 0.6},
         ),
         (
-            {"text": "情绪向量", "voice": "/tmp/voice.wav", "emotion_vector": [0.1] * 8, "emotion_weight": 0.5},
+            {"text": "情绪向量", "voice": "/tmp/voice.wav", "emotion_vector": "[0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]", "emotion_weight": 0.5},
             {"emo_vector": [0.1] * 8, "emo_alpha": 0.5},
         ),
     ],

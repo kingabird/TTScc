@@ -267,6 +267,30 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertEqual(generation?["max_mel_tokens"] as? Int, 512)
     }
 
+    func testPayloadUsesSelectedIndexTTS25Runtime() {
+        let backendSettings = BackendSettings(
+            selectedVersion: .v2_5,
+            indexTTS2: IndexTTSRuntimeSettings(rootPath: "/tmp/index-tts-v2"),
+            indexTTS25: IndexTTSRuntimeSettings(
+                rootPath: "/tmp/index-tts-2.5",
+                modelDirectoryPath: "/tmp/checkpoints_25"
+            )
+        )
+
+        let payload = PythonJobPayload.make(
+            segments: [Segment(text: "二点五。")],
+            splitSettings: SplitSettings(),
+            generationSettings: GenerationSettings(),
+            backendSettings: backendSettings,
+            workDirectory: URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
+        )
+
+        XCTAssertEqual(payload["backend_version"] as? String, "2.5")
+        XCTAssertEqual(payload["python"] as? String, "/tmp/index-tts-2.5/.venv/bin/python")
+        XCTAssertEqual(payload["index_root"] as? String, "/tmp/index-tts-2.5")
+        XCTAssertEqual(payload["model_dir"] as? String, "/tmp/checkpoints_25")
+    }
+
     func testDefaultGenerationSettingsUseExplicitDefaultsAndAutomaticDevice() {
         let settings = GenerationSettings()
 
