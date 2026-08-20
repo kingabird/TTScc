@@ -307,7 +307,7 @@ final class GenerateViewSourceTests: XCTestCase {
             headerSource.contains("Text(\"已生成音频\")"),
             "The generated-audio header should not render a separate title row label."
         )
-        guard let toggleRange = headerSource.range(of: "Toggle(isOn: Binding(") else {
+        guard let toggleRange = headerSource.range(of: "Toggle(isOn: allSelectableAudioSelection)") else {
             return XCTFail("The generated-audio header should keep the select-all toggle.")
         }
         guard let countRange = headerSource.range(of: "Text(\"\\(selectedAudioCount) / \\(selectableAudioCount)\")") else {
