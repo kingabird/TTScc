@@ -317,6 +317,15 @@ final class ContentViewSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("palette.statusError"))
     }
 
+    func testBackendSettingsSelectsVersionWithoutLanguageOrSpeedControls() throws {
+        let source = try sourceFile("Sources/TTScc/Views/BackendSettingsView.swift")
+
+        XCTAssertTrue(source.contains("Picker(\"版本\""))
+        XCTAssertTrue(source.contains("store.selectBackendVersion"))
+        XCTAssertFalse(source.contains("Picker(\"语言\""))
+        XCTAssertFalse(source.contains("Picker(\"速度\""))
+    }
+
     private func contentViewSource() throws -> String {
         let testFileURL = URL(fileURLWithPath: #filePath)
         let packageRoot = testFileURL

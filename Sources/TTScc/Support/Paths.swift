@@ -2,6 +2,7 @@ import Foundation
 
 enum AppPaths {
     static let defaultIndexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts", isDirectory: true)
+    static let defaultIndexTTS25Root = URL(fileURLWithPath: "/path/to/index-tts-2.5", isDirectory: true)
     static let indexTTSRoot = defaultIndexTTSRoot
     static let indexTTSPython = defaultIndexTTSRoot
         .appendingPathComponent(".venv", isDirectory: true)
@@ -26,6 +27,10 @@ enum AppPaths {
         }
 
         return fallback
+    }
+
+    static var backendAdapterScript: URL {
+        backendScript.deletingLastPathComponent().appendingPathComponent("ttscc_indextts_adapter.py")
     }
 
     static var applicationSupportDirectory: URL {

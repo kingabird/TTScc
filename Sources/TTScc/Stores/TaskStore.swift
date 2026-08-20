@@ -152,6 +152,11 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
+    public func selectBackendVersion(_ version: IndexTTSVersion) {
+        backendSettings.selectedVersion = version
+        saveBackendSettings()
+    }
+
     public func updateBackendModelDirectoryPath(_ path: String) {
         let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         backendSettings.modelDirectoryPath = normalizedPath.isEmpty || normalizedPath == backendSettings.derivedModelDirectoryPath
@@ -183,6 +188,15 @@ public final class TaskStore {
         let pythonPath = backendSettings.indexTTSPythonPath
         let modelDirectoryPath = backendSettings.defaultModelDirectoryPath
         let backendScriptPath = AppPaths.backendScript.path
+        let adapterScriptPath = AppPaths.backendAdapterScript.path
+        let configPath = URL(fileURLWithPath: modelDirectoryPath, isDirectory: true)
+            .appendingPathComponent(backendSettings.expectedConfigFilename)
+            .path
+        let moduleFilename = backendSettings.selectedVersion == .v2 ? "infer_v2.py" : "infer_v2_5.py"
+        let modulePath = URL(fileURLWithPath: rootPath, isDirectory: true)
+            .appendingPathComponent("indextts", isDirectory: true)
+            .appendingPathComponent(moduleFilename)
+            .path
 
         return [
             BackendSettingsCheck(
@@ -202,6 +216,24 @@ public final class TaskStore {
                 title: "默认模型目录",
                 detail: modelDirectoryPath,
                 isPassing: fileManager.fileExists(atPath: modelDirectoryPath)
+            ),
+            BackendSettingsCheck(
+                id: "config",
+                title: "模型配置",
+                detail: configPath,
+                isPassing: fileManager.fileExists(atPath: configPath)
+            ),
+            BackendSettingsCheck(
+                id: "module",
+                title: "版本模块",
+                detail: modulePath,
+                isPassing: fileManager.fileExists(atPath: modulePath)
+            ),
+            BackendSettingsCheck(
+                id: "adapter-script",
+                title: "IndexTTS 适配器",
+                detail: adapterScriptPath,
+                isPassing: fileManager.fileExists(atPath: adapterScriptPath)
             ),
             BackendSettingsCheck(
                 id: "backend-script",

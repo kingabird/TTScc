@@ -5,11 +5,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+import wave
 from pathlib import Path
 
 
 DEFAULT_PYTHON = Path("/path/to/index-tts/.venv/bin/python")
 DEFAULT_INDEX_ROOT = Path("/path/to/index-tts")
+ADAPTER_PATH = Path(__file__).resolve().with_name("ttscc_indextts_adapter.py")
 GENERATED_RE = re.compile(r"^Generated:\s+(.+)$")
 
 
@@ -28,29 +31,11 @@ def write_jsonl(path, rows):
             file.write("\n")
 
 
-def generation_args(payload):
-    mapping = {
-        "temperature": "--temperature",
-        "top_p": "--top-p",
-        "top_k": "--top-k",
-        "num_beams": "--num-beams",
-        "repetition_penalty": "--repetition-penalty",
-        "length_penalty": "--length-penalty",
-        "max_mel_tokens": "--max-mel-tokens",
-    }
-    generation = payload.get("generation") or {}
-    args = []
-    for key, flag in mapping.items():
-        if key in generation and generation[key] is not None:
-            args.extend([flag, str(generation[key])])
-    return args
-
-
 def index_command(args, payload):
     if args.index_command:
         return [args.index_command]
     python_path = Path(payload.get("python") or DEFAULT_PYTHON)
-    return [str(python_path), "-m", "indextts.cli_v2"]
+    return [str(python_path), str(ADAPTER_PATH)]
 
 
 def run_and_stream(command, cwd):
@@ -146,39 +131,38 @@ def run_generate_segments(args, payload, emit_completion=True):
     work_dir = Path(payload["work_dir"])
     segments_dir = work_dir / "segments"
     batch_file = work_dir / "batch.jsonl"
+    adapter_payload_file = work_dir / "adapter-payload.json"
     model_dir = Path(payload["model_dir"])
-    device = payload.get("device")
     command_base = index_command(args, payload)
-    command_cwd = None if args.index_command else Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)
 
     segments_dir.mkdir(parents=True, exist_ok=True)
 
     write_jsonl(batch_file, batch_rows_for(payload, segments))
+    adapter_payload = {
+        "backend_version": str(payload.get("backend_version") or "2"),
+        "index_root": str(Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)),
+        "model_dir": str(model_dir),
+        "batch_file": str(batch_file),
+        "output_dir": str(segments_dir),
+        "generation": payload.get("generation") or {},
+    }
+    if payload.get("device"):
+        adapter_payload["device"] = str(payload["device"])
+    adapter_payload_file.write_text(
+        json.dumps(adapter_payload, ensure_ascii=False),
+        encoding="utf-8",
+    )
 
     emit({"type": "job_started", "total": len(segments)})
     emit({"type": "segment_started", "index": 1, "total": len(segments)})
     batch_command = [
         *command_base,
-        "batch",
-        "--batch-file",
-        str(batch_file),
-        "--output-dir",
-        str(segments_dir),
-        "--output-prefix",
-        "segment",
-        "--model-dir",
-        str(model_dir),
-        "--no-fp16",
-        "--no-deepspeed",
-        "--no-cuda-kernel",
-        "--force",
-        *generation_args(payload),
+        "--payload",
+        str(adapter_payload_file),
     ]
-    if device:
-        batch_command.extend(["--device", str(device)])
     completed = 0
     generated_audio_paths = []
-    for raw_line in run_and_stream(batch_command, command_cwd):
+    for raw_line in run_and_stream(batch_command, None):
         match = GENERATED_RE.match(raw_line)
         if match:
             completed += 1
@@ -208,8 +192,6 @@ def run_concat_audio(args, payload, audio_segments=None):
     concat_file = work_dir / "concat.jsonl"
     output = Path(payload["output"])
     silence_ms = payload.get("silence_ms", 250)
-    command_base = index_command(args, payload)
-    command_cwd = None if args.index_command else Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)
     generated_audio_paths = audio_segments or payload.get("audio_segments") or []
     generated_audio_paths = [str(path) for path in generated_audio_paths if str(path).strip()]
     if not generated_audio_paths:
@@ -228,20 +210,57 @@ def run_concat_audio(args, payload, audio_segments=None):
     write_jsonl(concat_file, concat_rows)
 
     emit({"type": "concat_started", "total": len(generated_audio_paths)})
-    concat_command = [
-        *command_base,
-        "concat",
-        "--concat-file",
-        str(concat_file),
-        "--output",
-        str(output),
-        "--force",
-    ]
-    for _raw_line in run_and_stream(concat_command, command_cwd):
-        pass
+    concatenate_wav_segments(concat_rows, output)
 
     if audio_segments is None:
         emit({"type": "job_completed", "output": str(output)})
+
+
+def concatenate_wav_segments(rows, output_path):
+    if not rows:
+        raise ValueError("At least one WAV segment is required")
+
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = tempfile.NamedTemporaryFile(
+        prefix=f"{output_path.name}.",
+        suffix=".tmp",
+        dir=output_path.parent,
+        delete=False,
+    )
+    temporary_path = Path(temporary.name)
+    temporary.close()
+
+    expected_format = None
+    try:
+        with wave.open(str(temporary_path), "wb") as output_wav:
+            for row in rows:
+                audio_path = Path(row["audio"])
+                with wave.open(str(audio_path), "rb") as input_wav:
+                    params = input_wav.getparams()
+                    current_format = (
+                        params.nchannels,
+                        params.sampwidth,
+                        params.framerate,
+                        params.comptype,
+                    )
+                    if expected_format is None:
+                        expected_format = current_format
+                        output_wav.setparams(params)
+                    elif current_format != expected_format:
+                        raise ValueError(f"WAV format does not match first segment: {audio_path}")
+                    output_wav.writeframes(input_wav.readframes(params.nframes))
+
+                silence_ms = max(0, int(row.get("silence_after_ms", 0)))
+                silence_frames = round(params.framerate * silence_ms / 1000)
+                if silence_frames:
+                    output_wav.writeframes(
+                        bytes(silence_frames * params.nchannels * params.sampwidth)
+                    )
+        os.replace(temporary_path, output_path)
+    except Exception:
+        temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def main(argv=None):

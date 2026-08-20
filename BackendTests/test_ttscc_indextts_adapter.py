@@ -1,0 +1,134 @@
+import importlib.util
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+
+def load_adapter_module():
+    repo_root = Path(__file__).resolve().parents[1]
+    adapter_path = repo_root / "backend" / "ttscc_indextts_adapter.py"
+    spec = importlib.util.spec_from_file_location("ttscc_indextts_adapter", adapter_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def install_fake_factory(monkeypatch, module_name, calls, writes_output=True):
+    module = types.ModuleType(module_name)
+
+    class FakeIndexTTS2:
+        def __init__(self, **kwargs):
+            calls["constructor_count"] = calls.get("constructor_count", 0) + 1
+            calls["constructor_kwargs"] = kwargs
+
+        def infer(self, **kwargs):
+            calls.setdefault("inference_kwargs", []).append(kwargs)
+            if writes_output:
+                Path(kwargs["output_path"]).write_bytes(b"RIFF" + bytes(64))
+
+    module.IndexTTS2 = FakeIndexTTS2
+    monkeypatch.setitem(sys.modules, module_name, module)
+
+
+@pytest.mark.parametrize(
+    ("version", "module_name", "precision_key"),
+    [
+        ("2", "indextts.infer_v2", "use_fp16"),
+        ("2.5", "indextts.infer_v2_5", "use_bf16"),
+    ],
+)
+def test_run_generation_routes_version_and_loads_model_once(
+    tmp_path, monkeypatch, version, module_name, precision_key
+):
+    adapter = load_adapter_module()
+    calls = {}
+    install_fake_factory(monkeypatch, module_name, calls)
+    batch_file = tmp_path / "batch.jsonl"
+    batch_file.write_text(
+        "\n".join(
+            [
+                json.dumps({"text": "第一段", "voice": "/tmp/voice.wav"}),
+                json.dumps({"text": "第二段", "voice": "/tmp/voice.wav"}),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    outputs = adapter.run_generation(
+        {
+            "backend_version": version,
+            "index_root": str(tmp_path / "index-root"),
+            "model_dir": str(tmp_path / "models"),
+            "batch_file": str(batch_file),
+            "output_dir": str(tmp_path / "outputs"),
+            "device": "mps",
+            "generation": {"temperature": 0.8},
+        }
+    )
+
+    assert calls["constructor_count"] == 1
+    assert calls["constructor_kwargs"]["cfg_path"].endswith("config.yaml")
+    assert calls["constructor_kwargs"]["model_dir"] == str(tmp_path / "models")
+    assert calls["constructor_kwargs"]["device"] == "mps"
+    assert calls["constructor_kwargs"][precision_key] is False
+    assert [path.name for path in outputs] == ["segment-0001.wav", "segment-0002.wav"]
+    assert calls["inference_kwargs"][0]["temperature"] == 0.8
+    if version == "2.5":
+        assert calls["inference_kwargs"][0]["lang"] == "ZH"
+        assert calls["inference_kwargs"][0]["duration_factor"] == 1.0
+    else:
+        assert "lang" not in calls["inference_kwargs"][0]
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        (
+            {"text": "情绪音频", "voice": "/tmp/voice.wav", "emotion_audio": "/tmp/emotion.wav", "emotion_weight": 0.7},
+            {"emo_audio_prompt": "/tmp/emotion.wav", "emo_alpha": 0.7},
+        ),
+        (
+            {"text": "情绪文本", "voice": "/tmp/voice.wav", "emotion_text": "开心", "emotion_weight": 0.6},
+            {"use_emo_text": True, "emo_text": "开心", "emo_alpha": 0.6},
+        ),
+        (
+            {"text": "情绪向量", "voice": "/tmp/voice.wav", "emotion_vector": "[0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]", "emotion_weight": 0.5},
+            {"emo_vector": [0.1] * 8, "emo_alpha": 0.5},
+        ),
+    ],
+)
+def test_inference_kwargs_maps_each_emotion_source_exclusively(tmp_path, row, expected):
+    adapter = load_adapter_module()
+
+    kwargs = adapter.inference_kwargs("2.5", row, tmp_path / "out.wav", {})
+
+    for key, value in expected.items():
+        assert kwargs[key] == value
+    emotion_keys = {"emo_audio_prompt", "emo_vector", "emo_text"}
+    assert {key for key in emotion_keys if key in kwargs} == ({"emo_text"} if "emo_text" in expected else set(expected) & emotion_keys)
+
+
+def test_run_generation_fails_when_model_does_not_write_output(tmp_path, monkeypatch):
+    adapter = load_adapter_module()
+    calls = {}
+    install_fake_factory(monkeypatch, "indextts.infer_v2_5", calls, writes_output=False)
+    batch_file = tmp_path / "batch.jsonl"
+    batch_file.write_text(
+        json.dumps({"text": "没有输出", "voice": "/tmp/voice.wav"}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError, match="did not create audio"):
+        adapter.run_generation(
+            {
+                "backend_version": "2.5",
+                "index_root": str(tmp_path / "index-root"),
+                "model_dir": str(tmp_path / "models"),
+                "batch_file": str(batch_file),
+                "output_dir": str(tmp_path / "outputs"),
+                "generation": {},
+            }
+        )

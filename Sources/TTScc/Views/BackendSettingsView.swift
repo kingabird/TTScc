@@ -18,6 +18,12 @@ struct BackendSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
+                    Picker("版本", selection: selectedVersionBinding) {
+                        Text("IndexTTS 2").tag(IndexTTSVersion.v2)
+                        Text("IndexTTS 2.5").tag(IndexTTSVersion.v2_5)
+                    }
+                    .pickerStyle(.segmented)
+
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text("IndexTTS 目录")
                             .frame(width: 120, alignment: .leading)
@@ -59,6 +65,7 @@ struct BackendSettingsView: View {
                     }
                     derivedPathRow("当前模型目录", value: store.backendSettings.defaultModelDirectoryPath)
                     derivedPathRow("后端脚本", value: AppPaths.backendScript.path)
+                    derivedPathRow("IndexTTS 适配器", value: AppPaths.backendAdapterScript.path)
 
                     HStack(spacing: 10) {
                         Button {
@@ -69,9 +76,7 @@ struct BackendSettingsView: View {
 
                         Button {
                             store.resetBackendSettingsToDefault()
-                            draftRootPath = store.backendSettings.indexTTSRootPath
-                            draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
-                            checks = store.backendSettingsChecks()
+                            refreshDraftsAndChecks()
                         } label: {
                             Label("恢复默认", systemImage: "arrow.counterclockwise")
                         }
@@ -120,9 +125,7 @@ struct BackendSettingsView: View {
         }
         .background(palette.windowBackground)
         .onAppear {
-            draftRootPath = store.backendSettings.indexTTSRootPath
-            draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
-            checks = store.backendSettingsChecks()
+            refreshDraftsAndChecks()
         }
     }
 
@@ -139,6 +142,16 @@ struct BackendSettingsView: View {
         }
     }
 
+    private var selectedVersionBinding: Binding<IndexTTSVersion> {
+        Binding(
+            get: { store.backendSettings.selectedVersion },
+            set: { version in
+                store.selectBackendVersion(version)
+                refreshDraftsAndChecks()
+            }
+        )
+    }
+
     private func chooseIndexTTSDirectory() {
         guard let url = FilePanel.openDirectory() else { return }
         draftRootPath = url.path
@@ -153,13 +166,16 @@ struct BackendSettingsView: View {
 
     private func saveDraftPath() {
         store.updateBackendIndexTTSRootPath(draftRootPath)
-        draftRootPath = store.backendSettings.indexTTSRootPath
-        draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
-        checks = store.backendSettingsChecks()
+        refreshDraftsAndChecks()
     }
 
     private func saveDraftModelDirectory() {
         store.updateBackendModelDirectoryPath(draftModelDirectoryPath)
+        refreshDraftsAndChecks()
+    }
+
+    private func refreshDraftsAndChecks() {
+        draftRootPath = store.backendSettings.indexTTSRootPath
         draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
         checks = store.backendSettingsChecks()
     }

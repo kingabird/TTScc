@@ -8,4 +8,12 @@ final class AppPathsTests: XCTestCase {
             "Expected backend script to exist at \(AppPaths.backendScript.path)"
         )
     }
+
+    func testBackendAdapterScriptPathExistsBesideBackendScript() {
+        XCTAssertEqual(
+            AppPaths.backendAdapterScript.deletingLastPathComponent(),
+            AppPaths.backendScript.deletingLastPathComponent()
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: AppPaths.backendAdapterScript.path))
+    }
 }

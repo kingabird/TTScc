@@ -4,7 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import wave
 from pathlib import Path
+
+import pytest
 
 
 def load_backend_module():
@@ -27,61 +30,32 @@ def write_fake_index(path, generated_names=None, skip_generated_indexes=None):
         f"""#!/usr/bin/env python3
 import argparse
 import json
-import sys
+import wave
 from pathlib import Path
 
 GENERATED_NAMES = {names_literal}
 SKIP_GENERATED_INDEXES = set({skipped_literal})
 
 parser = argparse.ArgumentParser()
-subparsers = parser.add_subparsers(dest="command", required=True)
-
-batch = subparsers.add_parser("batch")
-batch.add_argument("--batch-file", required=True)
-batch.add_argument("--output-dir", required=True)
-batch.add_argument("--output-prefix")
-batch.add_argument("--model-dir")
-batch.add_argument("--device")
-batch.add_argument("--no-fp16", action="store_true")
-batch.add_argument("--no-deepspeed", action="store_true")
-batch.add_argument("--no-cuda-kernel", action="store_true")
-batch.add_argument("--force", action="store_true")
-batch.add_argument("--temperature")
-
-concat = subparsers.add_parser("concat")
-concat.add_argument("--concat-file", required=True)
-concat.add_argument("--output", required=True)
-concat.add_argument("--force", action="store_true")
-
+parser.add_argument("--payload", required=True)
 args = parser.parse_args()
-
-if args.command == "batch":
-    lines = Path(args.batch_file).read_text(encoding="utf-8").splitlines()
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    for index, _line in enumerate(lines, start=1):
-        if GENERATED_NAMES is None:
-            name = f"segment-{{index:04d}}.wav"
-        else:
-            name = GENERATED_NAMES[index - 1]
-        segment = output_dir / name
-        segment.write_bytes(b"fake wav")
-        if index not in SKIP_GENERATED_INDEXES:
-            print(f"Generated: {{segment}}")
-elif args.command == "concat":
-    rows = [
-        json.loads(line)
-        for line in Path(args.concat_file).read_text(encoding="utf-8").splitlines()
-    ]
-    for row in rows:
-        audio = Path(row["audio"])
-        if not audio.exists():
-            print(f"missing audio: {{audio}}", file=sys.stderr)
-            sys.exit(7)
-    output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(b"final wav")
-    print(f"Generated: {{output}}")
+payload = json.loads(Path(args.payload).read_text(encoding="utf-8"))
+lines = Path(payload["batch_file"]).read_text(encoding="utf-8").splitlines()
+output_dir = Path(payload["output_dir"])
+output_dir.mkdir(parents=True, exist_ok=True)
+for index, _line in enumerate(lines, start=1):
+    if GENERATED_NAMES is None:
+        name = f"segment-{{index:04d}}.wav"
+    else:
+        name = GENERATED_NAMES[index - 1]
+    segment = output_dir / name
+    with wave.open(str(segment), "wb") as wav_file:
+        wav_file.setnchannels(1)
+        wav_file.setsampwidth(2)
+        wav_file.setframerate(22050)
+        wav_file.writeframes(b"\\x01\\x00")
+    if index not in SKIP_GENERATED_INDEXES:
+        print(f"Generated: {{segment}}")
 """,
         encoding="utf-8",
     )
@@ -109,7 +83,57 @@ def test_index_command_uses_python_payload_key():
 
     command = backend.index_command(args, {"python": "/custom/python"})
 
-    assert command == ["/custom/python", "-m", "indextts.cli_v2"]
+    assert command == ["/custom/python", str(backend.ADAPTER_PATH)]
+
+
+def write_pcm_wav(path, frames, channels=1, sample_width=2, frame_rate=22050):
+    with wave.open(str(path), "wb") as wav_file:
+        wav_file.setnchannels(channels)
+        wav_file.setsampwidth(sample_width)
+        wav_file.setframerate(frame_rate)
+        wav_file.writeframes(frames)
+
+
+def test_concatenate_wav_segments_appends_requested_silence(tmp_path):
+    backend = load_backend_module()
+    first = tmp_path / "first.wav"
+    second = tmp_path / "second.wav"
+    output = tmp_path / "combined.wav"
+    write_pcm_wav(first, b"\x01\x00\x02\x00", frame_rate=1000)
+    write_pcm_wav(second, b"\x03\x00", frame_rate=1000)
+
+    backend.concatenate_wav_segments(
+        [
+            {"audio": str(first), "silence_after_ms": 2},
+            {"audio": str(second), "silence_after_ms": 0},
+        ],
+        output,
+    )
+
+    with wave.open(str(output), "rb") as wav_file:
+        assert wav_file.getparams()[:4] == (1, 2, 1000, 5)
+        assert wav_file.readframes(5) == b"\x01\x00\x02\x00\x00\x00\x00\x00\x03\x00"
+
+
+def test_concatenate_wav_segments_rejects_mismatched_format_without_output(tmp_path):
+    backend = load_backend_module()
+    first = tmp_path / "first.wav"
+    second = tmp_path / "second.wav"
+    output = tmp_path / "combined.wav"
+    write_pcm_wav(first, b"\x01\x00", frame_rate=22050)
+    write_pcm_wav(second, b"\x02\x00", frame_rate=24000)
+
+    with pytest.raises(ValueError, match="format does not match"):
+        backend.concatenate_wav_segments(
+            [
+                {"audio": str(first), "silence_after_ms": 0},
+                {"audio": str(second), "silence_after_ms": 0},
+            ],
+            output,
+        )
+
+    assert not output.exists()
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
@@ -265,8 +289,8 @@ def test_concat_audio_operation_uses_selected_audio_segments(tmp_path):
     payload_path = tmp_path / "payload.json"
     audio_one = tmp_path / "segment-0001.wav"
     audio_three = tmp_path / "segment-0003.wav"
-    audio_one.write_bytes(b"one")
-    audio_three.write_bytes(b"three")
+    write_pcm_wav(audio_one, b"\x01\x00")
+    write_pcm_wav(audio_three, b"\x03\x00")
 
     write_fake_index(fake_index)
 
