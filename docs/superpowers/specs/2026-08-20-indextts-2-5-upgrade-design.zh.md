@@ -56,7 +56,7 @@ TTScc 当前通过本机 `/path/to/index-tts` 的 `.venv` 调用 `indextts.cli_v
 
 新环境从 `origin/main` 创建分支 `codex/index-tts-2.5`。macOS 环境不使用 `uv sync --all-extras`，避免安装只面向 CUDA/DeepSpeed 的可选依赖；安装基础依赖、测试依赖，以及确有需要时的 WebUI 依赖。
 
-2.5 模型下载到 `checkpoints_25`。配置文件使用 2.5 的 `config_v2_5.yaml`，不得复用旧版 `checkpoints/config.yaml`。首次接入 TTScc 前必须先通过独立 Python 冒烟测试：
+2.5 模型下载到 `checkpoints_25`。官方模型实际配置文件名仍为 `config.yaml`；版本由独立模型目录与 `infer_v2_5` 模块共同区分，不得复用旧版 `checkpoints/config.yaml`。首次接入 TTScc 前必须先通过独立 Python 冒烟测试：
 
 - 能导入 `indextts.infer_v2_5.IndexTTS2`。
 - 能从 `checkpoints_25` 加载模型。

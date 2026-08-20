@@ -181,7 +181,7 @@ Expected: `.venv` 创建成功，非 GPU 测试退出码为 0；不得安装 `de
 
 **Interfaces:**
 - Consumes: `codex/index-tts-2-5` 环境、官方 `IndexTeam/IndexTTS-2.5` 模型。
-- Produces: 可加载的 `checkpoints_25/config_v2_5.yaml` 与一条非空中文 WAV。
+- Produces: 可加载的 `checkpoints_25/config.yaml` 与一条非空中文 WAV。
 
 - [ ] **Step 1: 下载 2.5 模型到独立目录**
 
@@ -191,14 +191,14 @@ Run:
 uv tool run --from huggingface-hub hf download IndexTeam/IndexTTS-2.5 --local-dir checkpoints_25
 ```
 
-Expected: `checkpoints_25/config_v2_5.yaml` 存在；旧 `/path/to/index-tts/checkpoints` 未变化。
+Expected: `checkpoints_25/config.yaml` 存在；旧 `/path/to/index-tts/checkpoints` 未变化。
 
 - [ ] **Step 2: 验证模块导入和模型配置**
 
 Run:
 
 ```bash
-uv run python -c "from indextts.infer_v2_5 import IndexTTS2; from pathlib import Path; assert Path('checkpoints_25/config_v2_5.yaml').is_file(); print('IndexTTS 2.5 import OK')"
+uv run python -c "from indextts.infer_v2_5 import IndexTTS2; from pathlib import Path; assert Path('checkpoints_25/config.yaml').is_file(); print('IndexTTS 2.5 import OK')"
 ```
 
 Expected: 输出 `IndexTTS 2.5 import OK`。
@@ -211,7 +211,7 @@ Expected: 输出 `IndexTTS 2.5 import OK`。
 from indextts.infer_v2_5 import IndexTTS2
 
 tts = IndexTTS2(
-    cfg_path="checkpoints_25/config_v2_5.yaml",
+    cfg_path="checkpoints_25/config.yaml",
     model_dir="checkpoints_25",
     use_bf16=False,
     device="mps",
@@ -321,7 +321,7 @@ git commit -m "feat: persist versioned IndexTTS runtimes"
 ```python
 assert calls["constructor_count"] == 1
 assert calls["v2_kwargs"]["cfg_path"].endswith("config.yaml")
-assert calls["v25_kwargs"]["cfg_path"].endswith("config_v2_5.yaml")
+assert calls["v25_kwargs"]["cfg_path"].endswith("config.yaml")
 assert calls["v25_infer"]["lang"] == "ZH"
 assert calls["v25_infer"]["duration_factor"] == 1.0
 assert calls["infer"]["temperature"] == 0.8
