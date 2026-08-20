@@ -9,15 +9,18 @@ from pathlib import Path
 
 
 SUPPORTED_VERSIONS = {"2", "2.5"}
-GENERATION_KEYS = (
+FLOAT_GENERATION_KEYS = (
     "temperature",
     "top_p",
-    "top_k",
-    "num_beams",
     "repetition_penalty",
     "length_penalty",
+)
+INTEGER_GENERATION_KEYS = (
+    "top_k",
+    "num_beams",
     "max_mel_tokens",
 )
+GENERATION_KEYS = FLOAT_GENERATION_KEYS + INTEGER_GENERATION_KEYS
 
 
 def load_payload(path: Path) -> dict:
@@ -92,7 +95,8 @@ def inference_kwargs(version: str, row: dict, output_path: Path, generation: dic
 
     for key in GENERATION_KEYS:
         if generation.get(key) is not None:
-            kwargs[key] = generation[key]
+            caster = float if key in FLOAT_GENERATION_KEYS else int
+            kwargs[key] = caster(generation[key])
 
     if version == "2.5":
         kwargs["lang"] = "ZH"

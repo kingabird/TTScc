@@ -111,6 +111,31 @@ def test_inference_kwargs_maps_each_emotion_source_exclusively(tmp_path, row, ex
     assert {key for key in emotion_keys if key in kwargs} == ({"emo_text"} if "emo_text" in expected else set(expected) & emotion_keys)
 
 
+def test_inference_kwargs_normalizes_generation_numeric_types_for_index_tts_25(tmp_path):
+    adapter = load_adapter_module()
+
+    kwargs = adapter.inference_kwargs(
+        "2.5",
+        {"text": "数值类型", "voice": "/tmp/voice.wav"},
+        tmp_path / "out.wav",
+        {
+            "temperature": 1,
+            "top_p": 1,
+            "top_k": 30,
+            "num_beams": 3,
+            "repetition_penalty": 10,
+            "length_penalty": 1,
+            "max_mel_tokens": 600,
+        },
+    )
+
+    for key in ("temperature", "top_p", "repetition_penalty", "length_penalty"):
+        assert isinstance(kwargs[key], float)
+    for key in ("top_k", "num_beams", "max_mel_tokens"):
+        assert type(kwargs[key]) is int
+    assert kwargs["repetition_penalty"] == 10.0
+
+
 def test_run_generation_fails_when_model_does_not_write_output(tmp_path, monkeypatch):
     adapter = load_adapter_module()
     calls = {}
