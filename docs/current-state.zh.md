@@ -5,7 +5,7 @@
 ## 工作区
 
 - 主开发 worktree：`/path/to/TTScc/.worktrees/feature-ttscc-mvp`
-- 当前分支：`codex/indextts-2-5-upgrade`
+- 当前集成分支：`main`
 - IndexTTS 2 默认运行目录：`/path/to/index-tts`；默认模型目录为其 `checkpoints`
 - IndexTTS 2.5 默认运行目录：`/path/to/index-tts-2.5`；默认模型目录为其 `checkpoints_25`
 
