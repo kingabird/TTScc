@@ -4,3 +4,6 @@
 .superpowers/
 .worktrees/
 DerivedData/
+dist/
+tmp/
+docs/temp_task_bug.md

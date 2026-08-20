@@ -1,0 +1,395 @@
+import argparse
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def load_backend_module():
+    repo_root = Path(__file__).resolve().parents[1]
+    backend_path = repo_root / "backend" / "ttscc_backend.py"
+    spec = importlib.util.spec_from_file_location("ttscc_backend", backend_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def read_jsonl(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def write_fake_index(path, generated_names=None, skip_generated_indexes=None):
+    names_literal = repr(generated_names)
+    skipped_literal = repr(skip_generated_indexes or [])
+    path.write_text(
+        f"""#!/usr/bin/env python3
+import argparse
+import json
+import sys
+from pathlib import Path
+
+GENERATED_NAMES = {names_literal}
+SKIP_GENERATED_INDEXES = set({skipped_literal})
+
+parser = argparse.ArgumentParser()
+subparsers = parser.add_subparsers(dest="command", required=True)
+
+batch = subparsers.add_parser("batch")
+batch.add_argument("--batch-file", required=True)
+batch.add_argument("--output-dir", required=True)
+batch.add_argument("--output-prefix")
+batch.add_argument("--model-dir")
+batch.add_argument("--device")
+batch.add_argument("--no-fp16", action="store_true")
+batch.add_argument("--no-deepspeed", action="store_true")
+batch.add_argument("--no-cuda-kernel", action="store_true")
+batch.add_argument("--force", action="store_true")
+batch.add_argument("--temperature")
+
+concat = subparsers.add_parser("concat")
+concat.add_argument("--concat-file", required=True)
+concat.add_argument("--output", required=True)
+concat.add_argument("--force", action="store_true")
+
+args = parser.parse_args()
+
+if args.command == "batch":
+    lines = Path(args.batch_file).read_text(encoding="utf-8").splitlines()
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for index, _line in enumerate(lines, start=1):
+        if GENERATED_NAMES is None:
+            name = f"segment-{{index:04d}}.wav"
+        else:
+            name = GENERATED_NAMES[index - 1]
+        segment = output_dir / name
+        segment.write_bytes(b"fake wav")
+        if index not in SKIP_GENERATED_INDEXES:
+            print(f"Generated: {{segment}}")
+elif args.command == "concat":
+    rows = [
+        json.loads(line)
+        for line in Path(args.concat_file).read_text(encoding="utf-8").splitlines()
+    ]
+    for row in rows:
+        audio = Path(row["audio"])
+        if not audio.exists():
+            print(f"missing audio: {{audio}}", file=sys.stderr)
+            sys.exit(7)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"final wav")
+    print(f"Generated: {{output}}")
+""",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+def run_backend(backend, payload_path, fake_index=None):
+    command = [sys.executable, str(backend), "--payload", str(payload_path)]
+    if fake_index is not None:
+        command.extend(["--index-command", str(fake_index)])
+
+    return subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        check=False,
+    )
+
+
+def test_index_command_uses_python_payload_key():
+    backend = load_backend_module()
+    args = argparse.Namespace(index_command=None)
+
+    command = backend.index_command(args, {"python": "/custom/python"})
+
+    assert command == ["/custom/python", "-m", "indextts.cli_v2"]
+
+
+def test_backend_writes_manifests_and_streams_fake_index_events(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    output = tmp_path / "final.wav"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "segments": ["你好，世界。", "第二段中文。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(output),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+        "silence_ms": 400,
+        "generation": {"temperature": 1.0},
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert any(event["type"] == "log" for event in events)
+
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert progress_events[0] == {"type": "job_started", "total": 2}
+    assert progress_events[1] == {"type": "segment_started", "index": 1, "total": 2}
+    assert progress_events[2]["type"] == "segment_completed"
+    assert progress_events[2]["index"] == 1
+    assert progress_events[2]["total"] == 2
+    assert progress_events[3] == {"type": "segment_started", "index": 2, "total": 2}
+    assert progress_events[4]["type"] == "segment_completed"
+    assert progress_events[4]["index"] == 2
+    assert progress_events[4]["total"] == 2
+    assert progress_events[5] == {"type": "concat_started", "total": 2}
+    assert progress_events[-1] == {"type": "job_completed", "output": str(output)}
+
+    batch_rows = read_jsonl(work_dir / "batch.jsonl")
+    assert batch_rows == [
+        {"text": "你好，世界。", "voice": "/tmp/voice.wav"},
+        {"text": "第二段中文。", "voice": "/tmp/voice.wav"},
+    ]
+
+    concat_rows = read_jsonl(work_dir / "concat.jsonl")
+    assert concat_rows == [
+        {"audio": str(work_dir / "segments" / "segment-0001.wav"), "silence_after_ms": 400},
+        {"audio": str(work_dir / "segments" / "segment-0002.wav"), "silence_after_ms": 400},
+    ]
+
+
+def test_generate_segments_omits_device_argument_when_payload_device_missing(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "generate_segments",
+        "segments": ["你好，世界。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "silence_ms": 400,
+        "generation": {"temperature": 1.0},
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "Generated:" in result.stdout
+
+
+def test_generate_segments_ignores_emotion_weight_without_emotion_source(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "generate_segments",
+        "segments": ["你好，世界。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "silence_ms": 250,
+        "emotion_weight": 1.0,
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_jsonl(work_dir / "batch.jsonl") == [
+        {"text": "你好，世界。", "voice": "/tmp/voice.wav"},
+    ]
+
+
+def test_generate_segments_operation_does_not_concat(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    output = tmp_path / "final.wav"
+    payload_path = tmp_path / "payload.json"
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "generate_segments",
+        "segments": ["第一段。", "第二段。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(output),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+        "silence_ms": 400,
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert not any(event["type"] == "concat_started" for event in progress_events)
+    assert progress_events[-1] == {"type": "segments_completed", "total": 2}
+    assert not output.exists()
+    assert not (work_dir / "concat.jsonl").exists()
+
+
+def test_concat_audio_operation_uses_selected_audio_segments(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    output = tmp_path / "selected.wav"
+    payload_path = tmp_path / "payload.json"
+    audio_one = tmp_path / "segment-0001.wav"
+    audio_three = tmp_path / "segment-0003.wav"
+    audio_one.write_bytes(b"one")
+    audio_three.write_bytes(b"three")
+
+    write_fake_index(fake_index)
+
+    payload = {
+        "operation": "concat_audio",
+        "audio_segments": [str(audio_one), str(audio_three)],
+        "output": str(output),
+        "work_dir": str(work_dir),
+        "silence_ms": 350,
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert progress_events[0] == {"type": "concat_started", "total": 2}
+    assert progress_events[-1] == {"type": "job_completed", "output": str(output)}
+    assert read_jsonl(work_dir / "concat.jsonl") == [
+        {"audio": str(audio_one), "silence_after_ms": 350},
+        {"audio": str(audio_three), "silence_after_ms": 350},
+    ]
+
+
+def test_missing_silence_ms_defaults_concat_rows_to_250(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+    write_fake_index(fake_index)
+
+    payload = {
+        "segments": ["默认静音。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_jsonl(work_dir / "concat.jsonl") == [
+        {"audio": str(work_dir / "segments" / "segment-0001.wav"), "silence_after_ms": 250},
+    ]
+
+
+def test_concat_manifest_uses_generated_audio_paths(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    work_dir = tmp_path / "work"
+    payload_path = tmp_path / "payload.json"
+    write_fake_index(fake_index, generated_names=["actual-0001.wav"])
+
+    payload = {
+        "segments": ["非标准文件名。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(work_dir),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_jsonl(work_dir / "concat.jsonl") == [
+        {"audio": str(work_dir / "segments" / "actual-0001.wav"), "silence_after_ms": 250},
+    ]
+
+
+def test_missing_generated_segment_fails_before_concat(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    fake_index = tmp_path / "fake_index.py"
+    payload_path = tmp_path / "payload.json"
+    write_fake_index(fake_index, skip_generated_indexes=[2])
+
+    payload = {
+        "segments": ["第一段。", "第二段。"],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(tmp_path / "work"),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path, fake_index)
+
+    assert result.returncode == 1
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    progress_events = [event for event in events if event["type"] != "log"]
+    assert not any(event["type"] == "concat_started" for event in progress_events)
+    assert progress_events[-1]["type"] == "job_failed"
+    assert progress_events[-1]["message"] == "Expected 2 generated segments, got 1"
+
+
+def test_job_failed_event_uses_message_field(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    backend = repo_root / "backend" / "ttscc_backend.py"
+    payload_path = tmp_path / "payload.json"
+    payload = {
+        "segments": ["", "   "],
+        "voice": "/tmp/voice.wav",
+        "output": str(tmp_path / "final.wav"),
+        "work_dir": str(tmp_path / "work"),
+        "model_dir": "/tmp/model",
+        "device": "cpu",
+    }
+    payload_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    result = run_backend(backend, payload_path)
+
+    assert result.returncode == 1
+    events = [json.loads(line) for line in result.stdout.splitlines()]
+    assert events[-1]["type"] == "job_failed"
+    assert "message" in events[-1]
+    assert "error" not in events[-1]
+    assert "non-empty segment" in events[-1]["message"]
