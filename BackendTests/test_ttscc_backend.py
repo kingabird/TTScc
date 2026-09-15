@@ -417,3 +417,30 @@ def test_job_failed_event_uses_message_field(tmp_path):
     assert "message" in events[-1]
     assert "error" not in events[-1]
     assert "non-empty segment" in events[-1]["message"]
+
+
+@pytest.mark.parametrize("version", ["2", "3", "", None])
+def test_generation_rejects_unsupported_version_before_creating_job_files(tmp_path, version):
+    backend = load_backend_module()
+    with pytest.raises(ValueError, match="only 2.5 is supported"):
+        backend.run_generate_segments(argparse.Namespace(index_command=None), {"backend_version": version})
+
+
+def test_default_generation_uses_index_tts_25_runtime(tmp_path, monkeypatch):
+    backend = load_backend_module()
+    observed = {}
+
+    def capture_command(command, cwd):
+        observed["command"] = command
+        observed["payload"] = json.loads(Path(command[-1]).read_text())
+        yield "Generated: /tmp/segment.wav"
+
+    monkeypatch.setattr(backend, "run_and_stream", capture_command)
+    backend.run_generate_segments(argparse.Namespace(index_command=None), {
+        "work_dir": str(tmp_path), "model_dir": "/custom/models25",
+        "voice": "/tmp/voice.wav", "segments": ["你好。"],
+    })
+    assert observed["command"][0] == "/path/to/index-tts-2.5/.venv/bin/python"
+    assert observed["payload"]["backend_version"] == "2.5"
+    assert observed["payload"]["index_root"] == "/path/to/index-tts-2.5"
+    assert observed["payload"]["model_dir"] == "/custom/models25"

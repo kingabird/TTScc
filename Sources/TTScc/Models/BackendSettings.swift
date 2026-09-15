@@ -1,75 +1,12 @@
 import Foundation
 
-public enum IndexTTSVersion: String, Codable, CaseIterable, Identifiable {
-    case v2 = "2"
-    case v2_5 = "2.5"
-
-    public var id: String { rawValue }
-}
-
-public struct IndexTTSRuntimeSettings: Codable, Equatable {
-    public var rootPath: String
+public struct BackendSettings: Codable, Equatable {
+    public var indexTTSRootPath: String
     public var modelDirectoryPath: String?
 
-    public init(rootPath: String, modelDirectoryPath: String? = nil) {
-        self.rootPath = rootPath
-        self.modelDirectoryPath = modelDirectoryPath
-    }
-}
-
-public struct BackendSettings: Codable, Equatable {
-    public var selectedVersion: IndexTTSVersion
-    public var indexTTS2: IndexTTSRuntimeSettings
-    public var indexTTS25: IndexTTSRuntimeSettings
-
-    public init(
-        selectedVersion: IndexTTSVersion,
-        indexTTS2: IndexTTSRuntimeSettings,
-        indexTTS25: IndexTTSRuntimeSettings
-    ) {
-        self.selectedVersion = selectedVersion
-        self.indexTTS2 = indexTTS2
-        self.indexTTS25 = indexTTS25
-    }
-
     public init(indexTTSRootPath: String, modelDirectoryPath: String? = nil) {
-        self.init(
-            selectedVersion: .v2,
-            indexTTS2: IndexTTSRuntimeSettings(
-                rootPath: indexTTSRootPath,
-                modelDirectoryPath: modelDirectoryPath
-            ),
-            indexTTS25: Self.defaultIndexTTS25Runtime
-        )
-    }
-
-    public var activeRuntime: IndexTTSRuntimeSettings {
-        get {
-            switch selectedVersion {
-            case .v2:
-                indexTTS2
-            case .v2_5:
-                indexTTS25
-            }
-        }
-        set {
-            switch selectedVersion {
-            case .v2:
-                indexTTS2 = newValue
-            case .v2_5:
-                indexTTS25 = newValue
-            }
-        }
-    }
-
-    public var indexTTSRootPath: String {
-        get { activeRuntime.rootPath }
-        set { activeRuntime.rootPath = newValue }
-    }
-
-    public var modelDirectoryPath: String? {
-        get { activeRuntime.modelDirectoryPath }
-        set { activeRuntime.modelDirectoryPath = newValue }
+        self.indexTTSRootPath = indexTTSRootPath
+        self.modelDirectoryPath = modelDirectoryPath
     }
 
     public var indexTTSRootURL: URL {
@@ -90,59 +27,47 @@ public struct BackendSettings: Codable, Equatable {
 
     public var derivedModelDirectoryPath: String {
         indexTTSRootURL
-            .appendingPathComponent(selectedVersion == .v2 ? "checkpoints" : "checkpoints_25", isDirectory: true)
+            .appendingPathComponent("checkpoints_25", isDirectory: true)
             .path
     }
 
     public var defaultModelDirectoryPath: String {
-        let trimmedModelDirectoryPath = modelDirectoryPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmedModelDirectoryPath.isEmpty ? derivedModelDirectoryPath : trimmedModelDirectoryPath
+        let trimmedPath = modelDirectoryPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmedPath.isEmpty ? derivedModelDirectoryPath : trimmedPath
     }
 
     public var expectedConfigFilename: String { "config.yaml" }
 
-    public static let `default` = BackendSettings(
-        selectedVersion: .v2,
-        indexTTS2: IndexTTSRuntimeSettings(rootPath: AppPaths.defaultIndexTTSRoot.path),
-        indexTTS25: defaultIndexTTS25Runtime
-    )
+    public static let `default` = BackendSettings(indexTTSRootPath: AppPaths.defaultIndexTTSRoot.path)
 
-    private static let defaultIndexTTS25Runtime = IndexTTSRuntimeSettings(
-        rootPath: AppPaths.defaultIndexTTS25Root.path
-    )
+    private struct RuntimeSettings: Codable {
+        var rootPath: String
+        var modelDirectoryPath: String?
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case selectedVersion
-        case indexTTS2
         case indexTTS25
         case indexTTSRootPath
-        case modelDirectoryPath
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let selectedVersion = try container.decodeIfPresent(IndexTTSVersion.self, forKey: .selectedVersion) {
-            self.selectedVersion = selectedVersion
-            indexTTS2 = try container.decode(IndexTTSRuntimeSettings.self, forKey: .indexTTS2)
-            indexTTS25 = try container.decode(IndexTTSRuntimeSettings.self, forKey: .indexTTS25)
-            return
+        if container.contains(.indexTTS25) {
+            let runtime = try container.decode(RuntimeSettings.self, forKey: .indexTTS25)
+            self.init(indexTTSRootPath: runtime.rootPath, modelDirectoryPath: runtime.modelDirectoryPath)
+        } else {
+            // The old flat format only configured IndexTTS 2. Never reuse its model paths for 2.5.
+            _ = try container.decode(String.self, forKey: .indexTTSRootPath)
+            self = .default
         }
-
-        let legacyRootPath = try container.decode(String.self, forKey: .indexTTSRootPath)
-        let legacyModelDirectoryPath = try container.decodeIfPresent(String.self, forKey: .modelDirectoryPath)
-        selectedVersion = .v2
-        indexTTS2 = IndexTTSRuntimeSettings(
-            rootPath: legacyRootPath,
-            modelDirectoryPath: legacyModelDirectoryPath
-        )
-        indexTTS25 = Self.defaultIndexTTS25Runtime
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(selectedVersion, forKey: .selectedVersion)
-        try container.encode(indexTTS2, forKey: .indexTTS2)
-        try container.encode(indexTTS25, forKey: .indexTTS25)
+        try container.encode(
+            RuntimeSettings(rootPath: indexTTSRootPath, modelDirectoryPath: modelDirectoryPath),
+            forKey: .indexTTS25
+        )
     }
 }
 

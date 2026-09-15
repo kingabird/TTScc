@@ -1,13 +1,14 @@
 # TTScc 当前状态
 
-更新日期：2026-08-20
+更新日期：2026-09-15
 
 ## 工作区
 
-- 主开发 worktree：`/path/to/TTScc/.worktrees/feature-ttscc-mvp`
+- 主开发目录：`/path/to/TTScc`，直接在 `main` 分支开发。
 - 当前集成分支：`main`
-- IndexTTS 2 默认运行目录：`/path/to/index-tts`；默认模型目录为其 `checkpoints`
+- 已移除与 `main` 同提交的旧 `feature/ttscc-mvp` worktree 和分支；独有的临时音频、设计草稿及笔记已保留到主目录的原相对路径。历史文档中的旧 worktree 操作不再适用。
 - IndexTTS 2.5 默认运行目录：`/path/to/index-tts-2.5`；默认模型目录为其 `checkpoints_25`
+- 已清理旧 `/path/to/index-tts` 中的 13 个模型权重文件和 `.venv`，删除文件的逻辑大小合计约 11.89 GiB；旧仓库源码、本地修改、配置及输入稿件保留。2.5 运行环境和模型独立保留，已完成短句真实生成及 WAV 合成验证。
 
 ## 当前产品能力
 
@@ -23,8 +24,8 @@
 - 生成参数都有明确系统默认值和 UI 区间限制；数值参数采用检查器风格的紧凑 slider 行，左侧显示参数名、右侧默认显示纯文本数值，点击数值后才切换为输入框；可一键重置参数，重置不影响当前音色。
 - Emotion weight 有默认值，但只有填写 Emotion audio/text/vector 任一情绪来源时才会传给后端。
 - 运算设备默认“自动”，自动时不向 IndexTTS 推理实例传 `device`，由 IndexTTS 自动选择 CUDA/XPU/MPS/CPU；高级标签可手动指定 MPS、CPU 或 CUDA。
-- 侧边栏“后端设置”可显式选择 IndexTTS 2 或 IndexTTS 2.5，并分别保存两套运行目录与模型目录；Python 路径由当前运行目录自动推导。旧版平面设置会无损迁移到 IndexTTS 2，升级后仍默认使用 IndexTTS 2。
-- IndexTTS 2.5 首版固定使用中文语言标记 `ZH` 和 `duration_factor=1.0`，暂不提供语言或速度控件。切换后端版本只影响后续本机生成，不修改项目快照或既有音频；回滚时在后端设置切回 IndexTTS 2 即可。
+- 侧边栏“后端设置”仅支持 IndexTTS 2.5，保存一套运行目录与模型目录；Python 路径由运行目录自动推导。旧双版本设置读取时保留其中的 2.5 自定义路径，不受旧版本选择影响；只有旧版 2 平面设置时改用默认 2.5 路径，迁移后只保存 `indexTTS25`。
+- IndexTTS 2.5 固定使用中文语言标记 `ZH` 和 `duration_factor=1.0`，暂不提供语言或速度控件。已移除 IndexTTS 2 生成和版本切换；现有项目与音频仍可打开、试听、合成及导出。
 - 入口 sidebar 提供“外观”设置，可在“原生青绿”“暖纸面”“莓粉 Pro”“暗色 Studio”四套主题间切换，并可选择跟随系统、浅色或深色模式；主题偏好是本机 app 设置，不写入项目快照。
 - 工作台使用一整条 unified 系统窗口 toolbar 承载项目标题、状态、返回编辑分段和导出入口，并比入口页保留更高的标题栏空间；主窗口通过 SwiftUI toolbar title removal 隐藏原生标题文字但保留系统标题栏布局，使用透明标题栏背景、隐藏窗口 toolbar 背景并移除 full-size content view，避免左侧生成参数 sidebar 延伸到窗口控制按钮区域，使标题/状态与窗口控制按钮处于同一行，左侧 sidebar 和右侧内容从标题栏下方同线开始。生成参数 sidebar 的默认系统按钮由 SwiftUI toolbar removal 移除，只保留应用放在窗口控制按钮旁边的单个 sidebar toggle。项目标题和状态居中显示，并作为窗口拖拽区域支持后台窗口点击后直接拖动；编辑分段和导出按钮位于最右侧。toolbar 导出 Popover 和应用 File 菜单都支持导出合成、导出所选和导出全部，生成页右下角只保留合成/重新生成等当前阶段动作。
 - 生成页进度区只显示阶段和进度；已生成音频列表下方显示合成状态，区分未合成音频和已合成音频。
@@ -36,7 +37,7 @@
 - 合成由用户手动触发，默认使用当前勾选且已生成的音频；支持导出单条、所选、全部和最终合成音频。右上角导出 Popover 和 File 菜单均支持导出所选文稿，File 菜单的导出项为一级菜单：按审核列表顺序写入选中条目的当前文本和选中的新增草稿，文本修改无需先重新生成音频；默认文件名为导出日期加文稿前 12 个字符。
 - 生成页当前音色使用可点击卡片打开音色库；当前音色可用固定按钮试听，并通过 Popover 动作按钮选择或清除音色，清除选择不删除音色库预设。
 - 音色库支持新建、选择、编辑、删除和试听；音频文件复制到应用托管目录。
-- 通过 Python 后端串行调用 IndexTTS，使用 JSON payload 和 JSONL 事件汇报进度；TTScc 自有 `ttscc_indextts_adapter.py` 根据版本直接调用 `infer_v2` 或 `infer_v2_5`，每个任务只加载一次模型，不再依赖上游 `cli_v2.py` 私有参数补丁。
+- 通过 Python 后端串行调用 IndexTTS，使用 JSON payload 和 JSONL 事件汇报进度；TTScc 自有 `ttscc_indextts_adapter.py` 仅调用 `infer_v2_5`，每个任务只加载一次模型。
 - 分段 WAV 的合成由 TTScc 后端使用 Python 标准库完成；合成前检查声道、采样宽度和采样率，并通过同目录临时文件原子替换目标。
 - 项目音频放在项目专属目录；删除项目会删除该项目托管的分段音频和合成音频。
 - 生成中可取消；取消后忽略旧事件，避免污染下一次任务。
@@ -49,9 +50,9 @@
 - `ProjectLibraryStore` 保存项目快照，供“已有项目”列表恢复；当前不再维护独立 `recent-task.json`。
 - `VoicePresetStore` 保存音色元数据，并管理 `Application Support/TTScc/voices` 下的音频文件。
 - `AudioWaveformAnalyzer` 读取本地音频文件并下采样为轻量峰值数组，用于已生成音频列表的波形预览缓存。
-- `BackendSettingsStore` 保存当前版本与两套 IndexTTS 运行配置；旧设置读取时迁移到 v2，新格式只写版本化键。当前只支持本地进程模式，不支持 HTTP 后端。
+- `BackendSettingsStore` 只保存 IndexTTS 2.5 运行配置；旧设置读取时原子迁移到仅含 `indexTTS25` 的格式。当前只支持本地进程模式，不支持 HTTP 后端。
 - `PythonJobRunner` 创建任务工作目录、写 `payload.json`/`concat-payload.json`、启动后端脚本并解析事件。
-- `backend/ttscc_backend.py` 支持 `generate_segments` 与 `concat_audio` 两种 operation；生成通过 `backend/ttscc_indextts_adapter.py` 进入对应 IndexTTS 模块，本地完成 WAV 合成；旧 `full_job` 仍保留兼容。
+- `backend/ttscc_backend.py` 支持 `generate_segments` 与 `concat_audio` 两种 operation；生成通过 `backend/ttscc_indextts_adapter.py` 进入 IndexTTS 2.5 模块，本地完成 WAV 合成；旧 `full_job` 仍保留兼容。
 
 ## 常改文件
 

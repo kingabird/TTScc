@@ -6,7 +6,7 @@ final class BackendSettingsStoreTests: XCTestCase {
         let settings = BackendSettings(indexTTSRootPath: "/tmp/index-tts")
 
         XCTAssertEqual(settings.indexTTSPythonPath, "/tmp/index-tts/.venv/bin/python")
-        XCTAssertEqual(settings.defaultModelDirectoryPath, "/tmp/index-tts/checkpoints")
+        XCTAssertEqual(settings.defaultModelDirectoryPath, "/tmp/index-tts/checkpoints_25")
     }
 
     func testBackendSettingsUsesModelDirectoryOverrideWhenProvided() {
@@ -15,7 +15,7 @@ final class BackendSettingsStoreTests: XCTestCase {
             modelDirectoryPath: "/tmp/custom-model"
         )
 
-        XCTAssertEqual(settings.derivedModelDirectoryPath, "/tmp/index-tts/checkpoints")
+        XCTAssertEqual(settings.derivedModelDirectoryPath, "/tmp/index-tts/checkpoints_25")
         XCTAssertEqual(settings.defaultModelDirectoryPath, "/tmp/custom-model")
     }
 
@@ -31,64 +31,63 @@ final class BackendSettingsStoreTests: XCTestCase {
         XCTAssertEqual(try store.load(), settings)
     }
 
-    func testBackendSettingsStoreMigratesLegacySettingsToIndexTTS2() throws {
-        let settingsURL = temporarySettingsURL()
-        try FileManager.default.createDirectory(
-            at: settingsURL.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try Data(#"{"indexTTSRootPath":"/legacy/index-tts","modelDirectoryPath":"/legacy/models"}"#.utf8)
-            .write(to: settingsURL)
-
-        let loaded = try BackendSettingsStore(fileURL: settingsURL).load()
-
-        XCTAssertEqual(loaded.selectedVersion, .v2)
-        XCTAssertEqual(
-            loaded.indexTTS2,
-            IndexTTSRuntimeSettings(rootPath: "/legacy/index-tts", modelDirectoryPath: "/legacy/models")
-        )
-        XCTAssertEqual(
-            loaded.indexTTS25,
-            IndexTTSRuntimeSettings(
-                rootPath: "/path/to/index-tts-2.5",
-                modelDirectoryPath: nil
-            )
-        )
-        XCTAssertEqual(loaded.activeRuntime, loaded.indexTTS2)
-        XCTAssertEqual(loaded.defaultModelDirectoryPath, "/legacy/models")
+    func testDefaultsUseOnlyIndexTTS25() {
+        XCTAssertEqual(BackendSettings.default.indexTTSRootPath, "/path/to/index-tts-2.5")
+        XCTAssertEqual(BackendSettings.default.defaultModelDirectoryPath, "/path/to/index-tts-2.5/checkpoints_25")
+        XCTAssertEqual(GenerationSettings().modelDirectory, BackendSettings.default.defaultModelDirectoryPath)
     }
 
-    func testBackendSettingsStorePersistsBothVersionedRuntimes() throws {
-        let settingsURL = temporarySettingsURL()
-        let store = BackendSettingsStore(fileURL: settingsURL)
-        let settings = BackendSettings(
-            selectedVersion: .v2_5,
-            indexTTS2: IndexTTSRuntimeSettings(
-                rootPath: "/tmp/index-tts-v2",
-                modelDirectoryPath: "/tmp/models-v2"
-            ),
-            indexTTS25: IndexTTSRuntimeSettings(
-                rootPath: "/tmp/index-tts-2.5",
-                modelDirectoryPath: "/tmp/models-2.5"
-            )
-        )
+    func testLegacyFlatSettingsMigrateToIndexTTS25Defaults() throws {
+        let store = try storeWithJSON(#"{"indexTTSRootPath":"/legacy/index-tts","modelDirectoryPath":"/legacy/models"}"#)
 
+        XCTAssertEqual(try store.load(), .default)
+        try assertOnlyIndexTTS25IsSaved(store)
+        XCTAssertEqual(try store.load(), .default)
+    }
+
+    func testBothOldVersionSelectionsMigrateToSavedIndexTTS25Paths() throws {
+        for version in ["2", "2.5"] {
+            let json = """
+            {"selectedVersion":"\(version)",
+             "indexTTS2":{"rootPath":"/old/tts2","modelDirectoryPath":"/old/models"},
+             "indexTTS25":{"rootPath":"/custom/tts25","modelDirectoryPath":"/custom/models25"}}
+            """
+            let store = try storeWithJSON(json)
+            let expected = BackendSettings(indexTTSRootPath: "/custom/tts25", modelDirectoryPath: "/custom/models25")
+
+            XCTAssertEqual(try store.load(), expected)
+            try assertOnlyIndexTTS25IsSaved(store)
+            XCTAssertEqual(try store.load(), expected)
+        }
+    }
+
+    func testIndexTTS25SettingsPersistOnlyOneRuntime() throws {
+        let store = BackendSettingsStore(fileURL: temporarySettingsURL())
+        let settings = BackendSettings(indexTTSRootPath: "/custom/tts25", modelDirectoryPath: "/custom/models25")
         try store.save(settings)
 
-        let loaded = try store.load()
-        XCTAssertEqual(loaded, settings)
-        XCTAssertEqual(loaded.activeRuntime, settings.indexTTS25)
-        XCTAssertEqual(loaded.indexTTSRootPath, "/tmp/index-tts-2.5")
-        XCTAssertEqual(loaded.defaultModelDirectoryPath, "/tmp/models-2.5")
+        XCTAssertEqual(try store.load(), settings)
+        try assertOnlyIndexTTS25IsSaved(store)
+    }
 
-        let object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: Data(contentsOf: settingsURL)) as? [String: Any]
-        )
-        XCTAssertNil(object["indexTTSRootPath"])
-        XCTAssertNil(object["modelDirectoryPath"])
-        XCTAssertEqual(object["selectedVersion"] as? String, "2.5")
-        XCTAssertNotNil(object["indexTTS2"])
-        XCTAssertNotNil(object["indexTTS25"])
+    func testMalformedIndexTTS25SettingsAreNotOverwrittenDuringMigration() throws {
+        let store = try storeWithJSON(#"{"selectedVersion":"2","indexTTS25":{"rootPath":42}}"#)
+        let before = try Data(contentsOf: store.fileURL)
+
+        XCTAssertThrowsError(try store.load())
+        XCTAssertEqual(try Data(contentsOf: store.fileURL), before)
+    }
+
+    private func assertOnlyIndexTTS25IsSaved(_ store: BackendSettingsStore) throws {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL)) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["indexTTS25"])
+    }
+
+    private func storeWithJSON(_ json: String) throws -> BackendSettingsStore {
+        let url = temporarySettingsURL()
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(json.utf8).write(to: url)
+        return BackendSettingsStore(fileURL: url)
     }
 
     private func temporarySettingsURL() -> URL {

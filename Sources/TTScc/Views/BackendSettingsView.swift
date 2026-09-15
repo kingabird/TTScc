@@ -13,21 +13,15 @@ struct BackendSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("后端设置")
                         .font(.title2.weight(.semibold))
-                    Text("配置本机 IndexTTS 目录和模型目录。Python 路径会自动推导。")
+                    Text("配置本机 IndexTTS 2.5 目录和模型目录。Python 路径会自动推导。")
                         .foregroundStyle(.secondary)
                 }
 
                 VStack(alignment: .leading, spacing: 14) {
-                    Picker("版本", selection: selectedVersionBinding) {
-                        Text("IndexTTS 2").tag(IndexTTSVersion.v2)
-                        Text("IndexTTS 2.5").tag(IndexTTSVersion.v2_5)
-                    }
-                    .pickerStyle(.segmented)
-
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("IndexTTS 目录")
+                        Text("IndexTTS 2.5 目录")
                             .frame(width: 120, alignment: .leading)
-                        TextField("IndexTTS 目录", text: $draftRootPath)
+                        TextField("IndexTTS 2.5 目录", text: $draftRootPath)
                             .textFieldStyle(.roundedBorder)
 
                         Button {
@@ -140,16 +134,6 @@ struct BackendSettingsView: View {
                 .truncationMode(.middle)
                 .textSelection(.enabled)
         }
-    }
-
-    private var selectedVersionBinding: Binding<IndexTTSVersion> {
-        Binding(
-            get: { store.backendSettings.selectedVersion },
-            set: { version in
-                store.selectBackendVersion(version)
-                refreshDraftsAndChecks()
-            }
-        )
     }
 
     private func chooseIndexTTSDirectory() {

@@ -10,8 +10,8 @@ import wave
 from pathlib import Path
 
 
-DEFAULT_PYTHON = Path("/path/to/index-tts/.venv/bin/python")
-DEFAULT_INDEX_ROOT = Path("/path/to/index-tts")
+DEFAULT_PYTHON = Path("/path/to/index-tts-2.5/.venv/bin/python")
+DEFAULT_INDEX_ROOT = Path("/path/to/index-tts-2.5")
 ADAPTER_PATH = Path(__file__).resolve().with_name("ttscc_indextts_adapter.py")
 GENERATED_RE = re.compile(r"^Generated:\s+(.+)$")
 
@@ -121,6 +121,9 @@ def run_job(args):
 
 
 def run_generate_segments(args, payload, emit_completion=True):
+    version = str(payload.get("backend_version", "2.5"))
+    if version != "2.5":
+        raise ValueError(f"Unsupported IndexTTS version: {version}; only 2.5 is supported")
     validate_emotion_sources(payload)
 
     segments = [segment_text(segment) for segment in payload.get("segments", [])]
@@ -139,7 +142,7 @@ def run_generate_segments(args, payload, emit_completion=True):
 
     write_jsonl(batch_file, batch_rows_for(payload, segments))
     adapter_payload = {
-        "backend_version": str(payload.get("backend_version") or "2"),
+        "backend_version": "2.5",
         "index_root": str(Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)),
         "model_dir": str(model_dir),
         "batch_file": str(batch_file),

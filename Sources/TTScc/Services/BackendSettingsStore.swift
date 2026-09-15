@@ -16,7 +16,12 @@ public struct BackendSettingsStore {
             return .default
         }
         let data = try Data(contentsOf: fileURL)
-        return try JSONDecoder().decode(BackendSettings.self, from: data)
+        let settings = try JSONDecoder().decode(BackendSettings.self, from: data)
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if object?["selectedVersion"] != nil || object?["indexTTS2"] != nil || object?["indexTTSRootPath"] != nil {
+            try save(settings)
+        }
+        return settings
     }
 
     public func save(_ settings: BackendSettings) throws {

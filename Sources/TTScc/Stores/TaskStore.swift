@@ -152,11 +152,6 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
-    public func selectBackendVersion(_ version: IndexTTSVersion) {
-        backendSettings.selectedVersion = version
-        saveBackendSettings()
-    }
-
     public func updateBackendModelDirectoryPath(_ path: String) {
         let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         backendSettings.modelDirectoryPath = normalizedPath.isEmpty || normalizedPath == backendSettings.derivedModelDirectoryPath
@@ -192,7 +187,7 @@ public final class TaskStore {
         let configPath = URL(fileURLWithPath: modelDirectoryPath, isDirectory: true)
             .appendingPathComponent(backendSettings.expectedConfigFilename)
             .path
-        let moduleFilename = backendSettings.selectedVersion == .v2 ? "infer_v2.py" : "infer_v2_5.py"
+        let moduleFilename = "infer_v2_5.py"
         let modulePath = URL(fileURLWithPath: rootPath, isDirectory: true)
             .appendingPathComponent("indextts", isDirectory: true)
             .appendingPathComponent(moduleFilename)
@@ -225,7 +220,7 @@ public final class TaskStore {
             ),
             BackendSettingsCheck(
                 id: "module",
-                title: "版本模块",
+                title: "IndexTTS 2.5 模块",
                 detail: modulePath,
                 isPassing: fileManager.fileExists(atPath: modulePath)
             ),

@@ -33,19 +33,11 @@ def install_fake_factory(monkeypatch, module_name, calls, writes_output=True):
     monkeypatch.setitem(sys.modules, module_name, module)
 
 
-@pytest.mark.parametrize(
-    ("version", "module_name", "precision_key"),
-    [
-        ("2", "indextts.infer_v2", "use_fp16"),
-        ("2.5", "indextts.infer_v2_5", "use_bf16"),
-    ],
-)
-def test_run_generation_routes_version_and_loads_model_once(
-    tmp_path, monkeypatch, version, module_name, precision_key
-):
+@pytest.mark.parametrize("include_version", [True, False])
+def test_run_generation_uses_index_tts_25_and_loads_model_once(tmp_path, monkeypatch, include_version):
     adapter = load_adapter_module()
     calls = {}
-    install_fake_factory(monkeypatch, module_name, calls)
+    install_fake_factory(monkeypatch, "indextts.infer_v2_5", calls)
     batch_file = tmp_path / "batch.jsonl"
     batch_file.write_text(
         "\n".join(
@@ -59,7 +51,7 @@ def test_run_generation_routes_version_and_loads_model_once(
 
     outputs = adapter.run_generation(
         {
-            "backend_version": version,
+            **({"backend_version": "2.5"} if include_version else {}),
             "index_root": str(tmp_path / "index-root"),
             "model_dir": str(tmp_path / "models"),
             "batch_file": str(batch_file),
@@ -73,14 +65,13 @@ def test_run_generation_routes_version_and_loads_model_once(
     assert calls["constructor_kwargs"]["cfg_path"].endswith("config.yaml")
     assert calls["constructor_kwargs"]["model_dir"] == str(tmp_path / "models")
     assert calls["constructor_kwargs"]["device"] == "mps"
-    assert calls["constructor_kwargs"][precision_key] is False
+    assert calls["constructor_kwargs"]["use_bf16"] is False
     assert [path.name for path in outputs] == ["segment-0001.wav", "segment-0002.wav"]
     assert calls["inference_kwargs"][0]["temperature"] == 0.8
-    if version == "2.5":
-        assert calls["inference_kwargs"][0]["lang"] == "ZH"
-        assert calls["inference_kwargs"][0]["duration_factor"] == 1.0
-    else:
-        assert "lang" not in calls["inference_kwargs"][0]
+    assert "use_fp16" not in calls["constructor_kwargs"]
+    assert calls["constructor_kwargs"]["use_qwen_emo"] is False
+    assert calls["inference_kwargs"][0]["lang"] == "ZH"
+    assert calls["inference_kwargs"][0]["duration_factor"] == 1.0
 
 
 @pytest.mark.parametrize(
@@ -103,7 +94,7 @@ def test_run_generation_routes_version_and_loads_model_once(
 def test_inference_kwargs_maps_each_emotion_source_exclusively(tmp_path, row, expected):
     adapter = load_adapter_module()
 
-    kwargs = adapter.inference_kwargs("2.5", row, tmp_path / "out.wav", {})
+    kwargs = adapter.inference_kwargs(row, tmp_path / "out.wav", {})
 
     for key, value in expected.items():
         assert kwargs[key] == value
@@ -115,7 +106,6 @@ def test_inference_kwargs_normalizes_generation_numeric_types_for_index_tts_25(t
     adapter = load_adapter_module()
 
     kwargs = adapter.inference_kwargs(
-        "2.5",
         {"text": "数值类型", "voice": "/tmp/voice.wav"},
         tmp_path / "out.wav",
         {
@@ -157,3 +147,16 @@ def test_run_generation_fails_when_model_does_not_write_output(tmp_path, monkeyp
                 "generation": {},
             }
         )
+
+
+@pytest.mark.parametrize("version", ["2", "3", "", None])
+def test_run_generation_rejects_unsupported_version_before_loading_files(version):
+    adapter = load_adapter_module()
+    with pytest.raises(ValueError, match="Unsupported IndexTTS version"):
+        adapter.run_generation({"backend_version": version})
+
+
+def test_constructor_enables_qwen_only_for_emotion_text(tmp_path):
+    adapter = load_adapter_module()
+    assert adapter.constructor_kwargs(tmp_path, None, True)["use_qwen_emo"] is True
+    assert adapter.constructor_kwargs(tmp_path, None, False)["use_qwen_emo"] is False

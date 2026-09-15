@@ -19,7 +19,7 @@ public enum PythonJobPayload {
 
         var payload: [String: Any] = [
             "operation": "generate_segments",
-            "backend_version": backendSettings.selectedVersion.rawValue,
+            "backend_version": "2.5",
             "python": backendSettings.indexTTSPythonPath,
             "index_root": backendSettings.indexTTSRootPath,
             "segments": segments.map(\.text),
@@ -55,7 +55,7 @@ public enum PythonJobPayload {
     ) -> [String: Any] {
         [
             "operation": "concat_audio",
-            "backend_version": backendSettings.selectedVersion.rawValue,
+            "backend_version": "2.5",
             "python": backendSettings.indexTTSPythonPath,
             "index_root": backendSettings.indexTTSRootPath,
             "audio_segments": audioPaths,

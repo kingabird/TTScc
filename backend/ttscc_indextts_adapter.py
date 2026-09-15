@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 
-SUPPORTED_VERSIONS = {"2", "2.5"}
 FLOAT_GENERATION_KEYS = (
     "temperature",
     "top_p",
@@ -27,25 +26,15 @@ def load_payload(path: Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def load_tts_factory(version: str):
-    if version == "2":
-        module_name = "indextts.infer_v2"
-    elif version == "2.5":
-        module_name = "indextts.infer_v2_5"
-    else:
-        raise ValueError(f"Unsupported IndexTTS version: {version}")
-    return importlib.import_module(module_name).IndexTTS2
+def load_tts_factory():
+    return importlib.import_module("indextts.infer_v2_5").IndexTTS2
 
 
 def constructor_kwargs(
-    version: str,
     model_dir: Path,
     device: str | None,
     uses_emotion_text: bool,
 ) -> dict:
-    if version not in SUPPORTED_VERSIONS:
-        raise ValueError(f"Unsupported IndexTTS version: {version}")
-
     kwargs = {
         "cfg_path": str(model_dir / "config.yaml"),
         "model_dir": str(model_dir),
@@ -53,15 +42,12 @@ def constructor_kwargs(
         "use_cuda_kernel": False,
         "use_deepspeed": False,
     }
-    if version == "2":
-        kwargs["use_fp16"] = False
-    else:
-        kwargs["use_bf16"] = False
-        kwargs["use_qwen_emo"] = uses_emotion_text
+    kwargs["use_bf16"] = False
+    kwargs["use_qwen_emo"] = uses_emotion_text
     return kwargs
 
 
-def inference_kwargs(version: str, row: dict, output_path: Path, generation: dict) -> dict:
+def inference_kwargs(row: dict, output_path: Path, generation: dict) -> dict:
     emotion_sources = [
         key
         for key in ("emotion_audio", "emotion_text", "emotion_vector")
@@ -98,11 +84,8 @@ def inference_kwargs(version: str, row: dict, output_path: Path, generation: dic
             caster = float if key in FLOAT_GENERATION_KEYS else int
             kwargs[key] = caster(generation[key])
 
-    if version == "2.5":
-        kwargs["lang"] = "ZH"
-        kwargs["duration_factor"] = 1.0
-    elif version != "2":
-        raise ValueError(f"Unsupported IndexTTS version: {version}")
+    kwargs["lang"] = "ZH"
+    kwargs["duration_factor"] = 1.0
     return kwargs
 
 
@@ -123,8 +106,8 @@ def _load_batch_rows(path: Path) -> list[dict]:
 
 
 def run_generation(payload: dict) -> list[Path]:
-    version = str(payload.get("backend_version", ""))
-    if version not in SUPPORTED_VERSIONS:
+    version = str(payload.get("backend_version", "2.5"))
+    if version != "2.5":
         raise ValueError(f"Unsupported IndexTTS version: {version}")
 
     index_root = Path(payload["index_root"])
@@ -139,11 +122,10 @@ def run_generation(payload: dict) -> list[Path]:
     if index_root_string not in sys.path:
         sys.path.insert(0, index_root_string)
 
-    factory = load_tts_factory(version)
+    factory = load_tts_factory()
     uses_emotion_text = any(row.get("emotion_text") is not None for row in rows)
     tts = factory(
         **constructor_kwargs(
-            version,
             model_dir,
             payload.get("device"),
             uses_emotion_text,
@@ -153,7 +135,7 @@ def run_generation(payload: dict) -> list[Path]:
     outputs = []
     for index, row in enumerate(rows, start=1):
         output_path = output_dir / f"segment-{index:04d}.wav"
-        tts.infer(**inference_kwargs(version, row, output_path, generation))
+        tts.infer(**inference_kwargs(row, output_path, generation))
         if not output_path.is_file() or output_path.stat().st_size <= 44:
             raise RuntimeError(f"IndexTTS did not create audio: {output_path}")
         outputs.append(output_path)

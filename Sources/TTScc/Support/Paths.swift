@@ -1,14 +1,8 @@
 import Foundation
 
 enum AppPaths {
-    static let defaultIndexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts", isDirectory: true)
-    static let defaultIndexTTS25Root = URL(fileURLWithPath: "/path/to/index-tts-2.5", isDirectory: true)
-    static let indexTTSRoot = defaultIndexTTSRoot
-    static let indexTTSPython = defaultIndexTTSRoot
-        .appendingPathComponent(".venv", isDirectory: true)
-        .appendingPathComponent("bin", isDirectory: true)
-        .appendingPathComponent("python")
-    static let defaultModelDirectory = defaultIndexTTSRoot.appendingPathComponent("checkpoints", isDirectory: true)
+    static let defaultIndexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts-2.5", isDirectory: true)
+    static let defaultModelDirectory = defaultIndexTTSRoot.appendingPathComponent("checkpoints_25", isDirectory: true)
     static var backendScript: URL {
         if let override = ProcessInfo.processInfo.environment["TTSCC_BACKEND_SCRIPT"], !override.isEmpty {
             return URL(fileURLWithPath: override)
