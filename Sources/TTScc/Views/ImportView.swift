@@ -31,14 +31,16 @@ struct ImportDraftView: View {
     @State private var draftSourceText = ""
     @State private var draftSplitSettings = SplitSettings()
     @State private var showsCloseProjectConfirmation = false
+    @State private var creationError: String?
 
     var body: some View {
         ImportForm(
             sourceText: $draftSourceText,
             splitSettings: $draftSplitSettings,
-            phaseErrorMessage: nil,
+            phaseErrorMessage: creationError,
             nextAction: {
-                if store.hasCurrentProjectContent {
+                creationError = nil
+                if store.requiresConfirmationBeforeImport {
                     showsCloseProjectConfirmation = true
                 } else {
                     createProject()
@@ -47,11 +49,11 @@ struct ImportDraftView: View {
             changeAction: {}
         )
         .confirmationDialog(
-            "关闭当前项目？",
+            "新建项目？",
             isPresented: $showsCloseProjectConfirmation,
             titleVisibility: .visible
         ) {
-            Button("关闭并新建", role: .destructive) {
+            Button("继续新建", role: .destructive) {
                 createProject()
             }
             Button("取消", role: .cancel) {}
@@ -61,14 +63,22 @@ struct ImportDraftView: View {
     }
 
     private var closeProjectMessage: String {
+        var warnings: [String] = []
         if store.phase == .generatingSegments || store.phase == .concatenating {
-            return "会取消当前正在运行的生成任务，然后用导入文本创建新项目。"
+            warnings.append("会取消当前正在运行的生成或合成任务。")
         }
-        return "当前项目会保持已保存状态，然后用导入文本创建新项目。"
+        if store.hasUnsavedAudioReviewDrafts {
+            warnings.append("音频审核页尚未提交的文字修改和新增草稿将被丢弃。")
+        }
+        warnings.append("当前项目已保存的内容会保留，并用导入文本创建新项目。")
+        return warnings.joined(separator: "\n")
     }
 
     private func createProject() {
-        store.createProjectFromImportedText(draftSourceText, splitSettings: draftSplitSettings)
+        guard store.createProjectFromImportedText(draftSourceText, splitSettings: draftSplitSettings) else {
+            creationError = "当前项目保存失败，未创建新项目。请检查存储空间和文件权限后重试。"
+            return
+        }
         didCreateProject()
     }
 }

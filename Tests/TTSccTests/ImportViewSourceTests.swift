@@ -31,6 +31,15 @@ final class ImportViewSourceTests: XCTestCase {
         )
     }
 
+    func testImportDraftConfirmsOnlyPotentiallyLostWorkAndKeepsSaveErrorsVisible() throws {
+        let source = try importViewSource()
+
+        XCTAssertTrue(source.contains("if store.requiresConfirmationBeforeImport {"))
+        XCTAssertFalse(source.contains("if store.hasCurrentProjectContent {"))
+        XCTAssertTrue(source.contains("guard store.createProjectFromImportedText"))
+        XCTAssertTrue(source.contains("phaseErrorMessage: creationError"))
+    }
+
     func testFileDropZoneHasExtraTopSpacingInImportForm() throws {
         let source = try importViewSource()
 

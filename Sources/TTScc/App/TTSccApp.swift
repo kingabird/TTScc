@@ -12,7 +12,7 @@ struct TTSccApp: App {
     @State private var navigation = AppNavigationStore()
 
     var body: some Scene {
-        WindowGroup("TTScc") {
+        Window("TTScc", id: AppWindowID.workspace) {
             ContentView(store: store, navigation: navigation)
                 .frame(minWidth: 980, minHeight: 680)
                 .environment(\.themePalette, resolvedPalette)
@@ -24,69 +24,7 @@ struct TTSccApp: App {
                 .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
         }
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("新建") {
-                    navigation.show(.newProject)
-                }
-                .keyboardShortcut("n", modifiers: .command)
-
-                Button("打开") {
-                    navigation.show(.openProjects)
-                }
-                .keyboardShortcut("o", modifiers: .command)
-
-                Menu("最近项目") {
-                    if store.savedProjects.isEmpty {
-                        Text("暂无项目")
-                    } else {
-                        ForEach(store.savedProjects.prefix(10)) { project in
-                            Button(project.title) {
-                                navigation.show(.openProject(project.id))
-                            }
-                        }
-                    }
-                }
-
-                Divider()
-
-                Button("后端设置") {
-                    navigation.show(.backendSettings)
-                }
-                .keyboardShortcut(",", modifiers: .command)
-
-                Divider()
-
-                Button("导出合成音频") {
-                    AudioExportActions.exportFinalAudio(from: store) { message in
-                        store.errorMessage = message
-                    }
-                }
-                .disabled(store.finalOutputPath == nil)
-
-                Button("导出所选音频") {
-                    AudioExportActions.exportGeneratedAudios(from: store, includeAll: false) { message in
-                        store.errorMessage = message
-                    }
-                }
-                .disabled(!hasSelectedGeneratedAudio)
-
-                Button("导出全部音频") {
-                    AudioExportActions.exportGeneratedAudios(from: store, includeAll: true) { message in
-                        store.errorMessage = message
-                    }
-                }
-                .disabled(!hasCompletedAudio)
-
-                Button("导出所选文稿") {
-                    TextDocumentExportActions.exportSelectedTranscript(
-                        from: store,
-                        draftState: store.audioReviewDraftState
-                    ) { message in
-                        store.errorMessage = message
-                    }
-                }
-                .disabled(!hasSelectedTranscript)
-            }
+            AppCommands(store: store, navigation: navigation)
         }
 
         Window("TTScc", id: AppWindowID.launcher) {
@@ -126,23 +64,6 @@ struct TTSccApp: App {
     private func setAppearanceMode(_ mode: AppAppearanceMode) {
         appearanceModeRawValue = mode.rawValue
     }
-
-    private var hasSelectedGeneratedAudio: Bool {
-        store.generatedAudios.contains {
-            $0.isSelected && $0.status == .completed && $0.audioPath != nil
-        }
-    }
-
-    private var hasCompletedAudio: Bool {
-        store.generatedAudios.contains { $0.status == .completed && $0.audioPath != nil }
-    }
-
-    private var hasSelectedTranscript: Bool {
-        TextDocumentExportActions.hasSelectedTranscript(
-            generatedAudios: store.generatedAudios,
-            draftState: store.audioReviewDraftState
-        )
-    }
 }
 
 @Observable
@@ -150,13 +71,19 @@ final class AppNavigationStore {
     var request: AppNavigationRequest?
     var requestCounter = 0
 
-    func show(_ request: AppNavigationRequest) {
+    func show(_ request: AppNavigationRequest, openWorkspace: () -> Void) {
         self.request = request
         requestCounter += 1
+        // Commands must work even when no ContentView is currently mounted.
+        openWorkspace()
     }
 
-    func didOpenProjectFromLauncher() {
-        show(.projectOpenedFromLauncher)
+    func request(after handledCounter: Int) -> AppNavigationRequest? {
+        requestCounter > handledCounter ? request : nil
+    }
+
+    func didOpenProjectFromLauncher(openWorkspace: () -> Void) {
+        show(.projectOpenedFromLauncher, openWorkspace: openWorkspace)
     }
 }
 
@@ -169,10 +96,15 @@ enum AppNavigationRequest: Equatable {
 }
 
 enum AppWindowID {
+    static let workspace = "workspace"
     static let launcher = "launcher"
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)

@@ -41,6 +41,19 @@ public final class TaskStore {
         makeSnapshot().hasProjectContent
     }
 
+    public var hasUnsavedAudioReviewDrafts: Bool {
+        generatedAudios.contains { audio in
+            guard let text = audioReviewDraftState.textOverrides[audio.id] else { return false }
+            return text != audio.text
+        } || audioReviewDraftState.insertedDrafts.contains {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    public var requiresConfirmationBeforeImport: Bool {
+        phase == .generatingSegments || phase == .concatenating || hasUnsavedAudioReviewDrafts
+    }
+
     @ObservationIgnored private let runner: any PythonJobRunning
     @ObservationIgnored private let projectLibraryStore: ProjectLibraryStore
     @ObservationIgnored private let voicePresetStore: VoicePresetStore
@@ -116,11 +129,15 @@ public final class TaskStore {
         saveCurrentProject()
     }
 
-    public func createProjectFromImportedText(_ text: String, splitSettings: SplitSettings) {
+    @discardableResult
+    public func createProjectFromImportedText(_ text: String, splitSettings: SplitSettings) -> Bool {
+        // Preserve the current project before replacing its in-memory state.
+        guard saveCurrentProject() else { return false }
         startNewProject()
         sourceText = text
         self.splitSettings = splitSettings
         splitSourceText()
+        return true
     }
 
     public func refreshSavedProjects() {
@@ -898,7 +915,8 @@ public final class TaskStore {
         }
     }
 
-    public func saveCurrentProject() {
+    @discardableResult
+    public func saveCurrentProject() -> Bool {
         let snapshot = makeSnapshot()
 
         do {
@@ -906,8 +924,10 @@ public final class TaskStore {
                 try projectLibraryStore.upsert(projectID: currentProjectID, snapshot: snapshot)
             }
             refreshSavedProjects()
+            return true
         } catch {
             appendLog("Failed to save project: \(error.localizedDescription)")
+            return false
         }
     }
 

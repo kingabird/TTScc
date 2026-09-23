@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var selectedSection: SidebarSection = .importText
     @State private var rootContentMode: RootContentMode = .launcher
     @State private var didPrepareInitialSession = false
+    @State private var handledNavigationCounter = 0
     @State private var pendingCommandOpenProject: SavedProject?
 
     var body: some View {
@@ -21,22 +22,21 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            guard !didPrepareInitialSession else {
-                store.refreshSavedProjects()
-                return
-            }
-
-            didPrepareInitialSession = true
-            selectedSection = .importText
-            rootContentMode = .launcher
             store.refreshSavedProjects()
-            if openLastProjectIfAvailable() {
-                return
+            if !didPrepareInitialSession {
+                didPrepareInitialSession = true
+                // Reopening a window must not reload a snapshot over the live project.
+                if store.hasCurrentProjectContent {
+                    rootContentMode = .workspace
+                } else if navigation.request == nil && !openLastProjectIfAvailable() {
+                    selectedSection = .backendSettings
+                }
+                if store.selectedStep == .generate && !hasGeneratableSegments {
+                    store.selectedStep = .edit
+                }
             }
-            selectedSection = .backendSettings
-            if store.selectedStep == .generate && !hasGeneratableSegments {
-                store.selectedStep = .edit
-            }
+            // A menu action may have arrived before this view existed.
+            handleNavigationRequest()
         }
         .onChange(of: selectedSection) { _, section in
             if section == .existingProjects {
@@ -142,7 +142,8 @@ struct ContentView: View {
     }
 
     private func handleNavigationRequest() {
-        guard let request = navigation.request else { return }
+        guard let request = navigation.request(after: handledNavigationCounter) else { return }
+        handledNavigationCounter = navigation.requestCounter
 
         switch request {
         case .newProject:

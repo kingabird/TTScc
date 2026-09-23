@@ -123,7 +123,7 @@ final class ContentViewSourceTests: XCTestCase {
             "The launcher window should show the same sidebar launcher page, not separate one-off pages."
         )
         XCTAssertTrue(
-            source.contains("navigation.didOpenProjectFromLauncher()"),
+            source.contains("navigation.didOpenProjectFromLauncher {"),
             "Creating or opening a project from the launcher window should notify the main workspace to show the no-sidebar project view."
         )
         XCTAssertTrue(
@@ -138,6 +138,22 @@ final class ContentViewSourceTests: XCTestCase {
             source.contains("dismissWindow(id: AppWindowID.launcher)"),
             "The launcher window should not rely on scene-level dismissal for this current-window close."
         )
+    }
+
+    func testLauncherOpensWorkspaceBeforeClosingItself() throws {
+        let source = try sourceFile("Sources/TTScc/Views/LauncherWindowView.swift")
+        let open = try XCTUnwrap(source.range(of: "openWindow(id: AppWindowID.workspace)"))
+        let close = try XCTUnwrap(source.range(of: "closeWindow?()"))
+        XCTAssertLessThan(open.lowerBound, close.lowerBound)
+    }
+
+    func testReopenedWorkspacePreservesLiveProjectAndHandlesPendingNavigation() throws {
+        let source = try sourceFile("Sources/TTScc/Views/ContentView.swift")
+        let startup = try sourceSection(in: source, from: ".onAppear {", to: ".onChange(of: selectedSection)")
+        XCTAssertTrue(startup.contains("if store.hasCurrentProjectContent"))
+        XCTAssertTrue(startup.contains("else if navigation.request == nil && !openLastProjectIfAvailable()"))
+        XCTAssertTrue(startup.contains("handleNavigationRequest()"))
+        XCTAssertTrue(source.contains("navigation.request(after: handledNavigationCounter)"))
     }
 
     func testWorkspaceToolbarOwnsGeneratePageActions() throws {

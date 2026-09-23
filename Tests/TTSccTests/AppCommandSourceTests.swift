@@ -68,6 +68,18 @@ final class AppCommandSourceTests: XCTestCase {
         )
     }
 
+    func testCommandsExplicitlyOpenTheSingleWorkspaceWindow() throws {
+        let source = try appSource()
+
+        XCTAssertTrue(source.contains("Window(\"TTScc\", id: AppWindowID.workspace)"))
+        XCTAssertTrue(source.contains("struct AppCommands: Commands"))
+        XCTAssertTrue(source.contains("navigation.show(request) {"))
+        XCTAssertTrue(source.contains("openWindow(id: AppWindowID.workspace)"))
+        for request in [".newProject", ".openProjects", ".backendSettings", ".openProject(project.id)"] {
+            XCTAssertTrue(source.contains("navigate(to: \(request))"))
+        }
+    }
+
     func testLauncherWindowTitleUsesAppNameOnly() throws {
         let source = try appSource()
 
@@ -153,9 +165,9 @@ final class AppCommandSourceTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let sourceURL = packageRoot
-            .appendingPathComponent("Sources/TTScc/App/TTSccApp.swift")
-        return try String(contentsOf: sourceURL, encoding: .utf8)
+        return try ["Sources/TTScc/App/TTSccApp.swift", "Sources/TTScc/App/AppCommands.swift"]
+            .map { try String(contentsOf: packageRoot.appendingPathComponent($0), encoding: .utf8) }
+            .joined(separator: "\n")
     }
 
     private func contentViewSource() throws -> String {

@@ -113,6 +113,103 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(projects[0].snapshot.selectedStep, .edit)
     }
 
+    func testImportOnlyConfirmsRunningTasksForSavedProject() {
+        let store = makeStore()
+        store.sourceText = "已保存的项目"
+        XCTAssertTrue(store.saveCurrentProject())
+
+        for phase in [GenerationPhase.idle, .awaitingConcat, .completed, .failed, .cancelled] {
+            store.phase = phase
+            XCTAssertFalse(store.requiresConfirmationBeforeImport, "Unexpected confirmation for \(phase)")
+        }
+        for phase in [GenerationPhase.generatingSegments, .concatenating] {
+            store.phase = phase
+            XCTAssertTrue(store.requiresConfirmationBeforeImport)
+        }
+    }
+
+    func testImportConfirmsOnlyMeaningfulAudioReviewDrafts() {
+        let store = makeStore()
+        let audio = GeneratedAudio(segmentID: UUID(), ordinal: 1, text: "原文")
+        store.generatedAudios = [audio]
+        store.audioReviewDraftState.textOverrides[audio.id] = "改稿"
+        XCTAssertTrue(store.requiresConfirmationBeforeImport)
+
+        store.audioReviewDraftState.textOverrides[audio.id] = ""
+        XCTAssertTrue(store.requiresConfirmationBeforeImport)
+
+        store.audioReviewDraftState.textOverrides[audio.id] = audio.text
+        XCTAssertFalse(store.requiresConfirmationBeforeImport)
+
+        store.audioReviewDraftState.insertedDrafts = [
+            PendingGeneratedAudioDraft(afterAudioID: audio.id, text: "  ")
+        ]
+        XCTAssertFalse(store.requiresConfirmationBeforeImport)
+
+        store.audioReviewDraftState.insertedDrafts[0].text = "新增文字"
+        store.audioReviewDraftState.insertedDrafts[0].isSelected = false
+        XCTAssertTrue(store.requiresConfirmationBeforeImport)
+    }
+
+    func testImportPreservesPreviousProjectBeforeCreatingNewOne() throws {
+        let library = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(projectLibraryStore: library)
+        store.sourceText = "原项目最新内容"
+        let oldID = store.currentProjectID
+
+        XCTAssertTrue(store.createProjectFromImportedText("新项目", splitSettings: SplitSettings()))
+
+        XCTAssertNotEqual(store.currentProjectID, oldID)
+        XCTAssertEqual(try library.loadProject(oldID)?.snapshot.sourceText, "原项目最新内容")
+        XCTAssertEqual(try library.loadProject(store.currentProjectID)?.snapshot.sourceText, "新项目")
+        XCTAssertEqual(store.selectedStep, .edit)
+    }
+
+    func testImportSaveFailureKeepsCurrentProjectDraftsAndRunningTask() throws {
+        let libraryURL = temporaryProjectLibraryURL()
+        let runner = FakePythonJobRunner()
+        let store = makeStore(runner: runner, projectLibraryStore: ProjectLibraryStore(fileURL: libraryURL))
+        store.sourceText = "必须保留的项目"
+        XCTAssertTrue(store.saveCurrentProject())
+        // A file in place of the library directory makes writes fail deterministically.
+        let directory = libraryURL.deletingLastPathComponent()
+        try FileManager.default.removeItem(at: directory)
+        try Data("blocked".utf8).write(to: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let oldID = store.currentProjectID
+        store.phase = .generatingSegments
+        store.audioReviewDraftState.insertedDrafts = [
+            PendingGeneratedAudioDraft(afterAudioID: UUID(), text: "保留草稿")
+        ]
+
+        XCTAssertFalse(store.createProjectFromImportedText("新项目", splitSettings: SplitSettings()))
+
+        XCTAssertEqual(store.currentProjectID, oldID)
+        XCTAssertEqual(store.sourceText, "必须保留的项目")
+        XCTAssertEqual(store.phase, .generatingSegments)
+        XCTAssertEqual(store.audioReviewDraftState.insertedDrafts.first?.text, "保留草稿")
+        XCTAssertEqual(runner.cancelCount, 0)
+    }
+
+    func testConfirmedImportCancelsRunningTasksAndClearsOldDrafts() {
+        for phase in [GenerationPhase.generatingSegments, .concatenating] {
+            let runner = FakePythonJobRunner()
+            let store = makeStore(runner: runner)
+            store.sourceText = "旧项目"
+            store.phase = phase
+            store.audioReviewDraftState.insertedDrafts = [
+                PendingGeneratedAudioDraft(afterAudioID: UUID(), text: "旧草稿")
+            ]
+
+            XCTAssertTrue(store.createProjectFromImportedText("新项目", splitSettings: SplitSettings()))
+
+            XCTAssertEqual(runner.cancelCount, 1)
+            XCTAssertEqual(store.phase, .idle)
+            XCTAssertFalse(store.requiresConfirmationBeforeImport)
+            XCTAssertTrue(store.audioReviewDraftState.insertedDrafts.isEmpty)
+        }
+    }
+
     func testNewProjectKeepsDefaultGenerationParametersWhenBackendChanges() throws {
         let backendSettingsStore = BackendSettingsStore(fileURL: temporaryBackendSettingsURL())
         try backendSettingsStore.save(BackendSettings(
