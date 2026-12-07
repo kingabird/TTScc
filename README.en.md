@@ -28,13 +28,19 @@ Only IndexTTS 2.5 is supported. The adapter currently uses the Chinese language 
 
 Light appearance with original demo text.
 
-**Import a script**
-
-![Script import in light appearance](docs/images/import-light.jpg)
-
-**Review generated audio**
-
-![Segment audio review in light appearance](docs/images/review-light.jpg)
+<table width="100%">
+  <tr>
+    <td width="33%" valign="top" align="center">
+      <strong>Import a script</strong><br>
+      <a href="docs/images/import-light.jpg"><img src="docs/images/import-light.jpg" width="100%" alt="Script import in light appearance"></a>
+    </td>
+    <td width="33%" valign="top" align="center">
+      <strong>Review generated audio</strong><br>
+      <a href="docs/images/review-light.jpg"><img src="docs/images/review-light.jpg" width="100%" alt="Segment audio review in light appearance"></a>
+    </td>
+    <td width="33%" valign="top"></td>
+  </tr>
+</table>
 
 ## Requirements
 

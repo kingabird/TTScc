@@ -28,13 +28,19 @@
 
 浅色模式，使用原创示例文稿。
 
-**导入文稿**
-
-![浅色模式下的文稿导入界面](docs/images/import-light.jpg)
-
-**音频审核**
-
-![浅色模式下的分段音频审核界面](docs/images/review-light.jpg)
+<table width="100%">
+  <tr>
+    <td width="33%" valign="top" align="center">
+      <strong>导入文稿</strong><br>
+      <a href="docs/images/import-light.jpg"><img src="docs/images/import-light.jpg" width="100%" alt="浅色模式下的文稿导入界面"></a>
+    </td>
+    <td width="33%" valign="top" align="center">
+      <strong>音频审核</strong><br>
+      <a href="docs/images/review-light.jpg"><img src="docs/images/review-light.jpg" width="100%" alt="浅色模式下的分段音频审核界面"></a>
+    </td>
+    <td width="33%" valign="top"></td>
+  </tr>
+</table>
 
 ## 环境要求
 
