@@ -2,6 +2,18 @@
 set -euo pipefail
 
 MODE="${1:-run}"
+CONFIGURATION="${2:-debug}"
+case "$MODE" in
+  run|--build-only|--debug|debug|--logs|logs|--telemetry|telemetry|--verify|verify) ;;
+  *)
+    echo "usage: $0 [run|--build-only|--debug|--logs|--telemetry|--verify] [debug|release]" >&2
+    exit 2
+    ;;
+esac
+case "$CONFIGURATION" in
+  debug|release) ;;
+  *) echo "configuration must be debug or release" >&2; exit 2 ;;
+esac
 APP_NAME="TTScc"
 BUNDLE_ID="local.ttscc.TTScc"
 MIN_SYSTEM_VERSION="14.0"
@@ -9,7 +21,7 @@ MACOS_SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
 MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 # Keep the linked SDK distinct from the deployment target. AppKit uses it
 # to select native window/sidebar behavior on newer macOS releases.
-BUILD_ARGUMENTS=(--sdk "$MACOS_SDK_PATH"
+BUILD_ARGUMENTS=(--configuration "$CONFIGURATION" --sdk "$MACOS_SDK_PATH"
   -Xlinker -platform_version -Xlinker macos
   -Xlinker "$MIN_SYSTEM_VERSION" -Xlinker "$MACOS_SDK_VERSION")
 
@@ -23,7 +35,9 @@ APP_BINARY="$APP_MACOS/$APP_NAME"
 INFO_PLIST="$APP_CONTENTS/Info.plist"
 
 cd "$ROOT_DIR"
-pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+if [[ "$MODE" != "--build-only" ]]; then
+  pkill -x "$APP_NAME" >/dev/null 2>&1 || true
+fi
 
 swift build "${BUILD_ARGUMENTS[@]}"
 BUILD_DIRECTORY="$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)"
@@ -64,6 +78,9 @@ open_app() {
 }
 
 case "$MODE" in
+  --build-only)
+    echo "Built $APP_BUNDLE ($CONFIGURATION; development bundle, not notarized)"
+    ;;
   run)
     open_app
     ;;
@@ -82,9 +99,5 @@ case "$MODE" in
     open_app
     sleep 1
     pgrep -x "$APP_NAME" >/dev/null
-    ;;
-  *)
-    echo "usage: $0 [run|--debug|--logs|--telemetry|--verify]" >&2
-    exit 2
     ;;
 esac

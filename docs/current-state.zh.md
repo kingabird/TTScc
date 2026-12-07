@@ -1,6 +1,6 @@
 # TTScc 当前状态
 
-更新日期：2026-11-16
+更新日期：2026-12-07
 
 ## 工作区
 
@@ -46,6 +46,9 @@
 - 生成中可取消；取消后忽略旧事件，避免污染下一次任务。
 
 ## 架构摘要
+
+- 面向使用者的构建、后端安装、配置与故障排查见根目录 `README.md`。GitHub CI 使用 macOS 26 ARM64 / Xcode 26.6 / Python 3.11，运行 Swift、完整 Python 测试和 Release 打包检查；不加载真实模型、不发布安装包。
+- `script/build_and_run.sh --build-only release` 只构建不启动；`script/check_app_bundle.py` 在临时目录校验包内资源并执行模拟生成与合成。
 
 - 两个 Python 后端脚本由 SwiftPM 资源 target 管理，App 打包时复制对应资源 bundle；运行时从资源包定位，不再依赖源码目录。显式 `TTSCC_BACKEND_SCRIPT` 环境变量仍可覆盖调试脚本。
 - 新安装不预填后端目录，需在后端设置中选择 IndexTTS 2.5；已有保存配置继续使用。

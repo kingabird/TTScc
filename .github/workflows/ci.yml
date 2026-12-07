@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-checks:
+    name: macOS tests and Release bundle
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun swift --version
+          xcrun --sdk macosx --show-sdk-version
+          python --version
+
+      - name: Check shell syntax
+        run: bash -n script/build_and_run.sh
+
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run Swift tests
+        run: swift test
+
+      - name: Run all Python tests
+        run: python -m pytest BackendTests -q
+
+      - name: Build Release app without launching
+        run: ./script/build_and_run.sh --build-only release
+
+      - name: Validate packaged resources and mock generation
+        run: python script/check_app_bundle.py dist/TTScc.app
+
+      - name: Check for unintended source changes
+        run: git diff --exit-code

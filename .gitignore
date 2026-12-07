@@ -7,3 +7,9 @@ DerivedData/
 dist/
 tmp/
 docs/temp_task_bug.md
+
+# Local Python test environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/

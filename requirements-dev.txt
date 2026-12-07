@@ -1,0 +1,2 @@
+# Only for TTScc tests; IndexTTS manages its own inference environment.
+pytest==8.4.2
