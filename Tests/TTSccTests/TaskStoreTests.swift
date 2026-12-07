@@ -260,6 +260,28 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertEqual(try backendSettingsStore.load(), .default)
     }
 
+    func testExistingExternalModelPathSurvivesChecksAndRootChangeUntilDefaultIsSelected() throws {
+        let settingsStore = BackendSettingsStore(fileURL: temporaryBackendSettingsURL())
+        let settings = BackendSettings(
+            indexTTSRootPath: "/tmp/index-tts-2.5",
+            modelDirectoryPath: "/Volumes/External/models"
+        )
+        try settingsStore.save(settings)
+        let store = makeStore(backendSettingsStore: settingsStore)
+
+        _ = store.backendSettingsChecks()
+        XCTAssertEqual(store.backendSettings, settings)
+        XCTAssertEqual(try settingsStore.load(), settings)
+
+        store.updateBackendIndexTTSRootPath("/tmp/new-index-tts")
+        XCTAssertEqual(store.backendSettings.defaultModelDirectoryPath, "/Volumes/External/models")
+        XCTAssertEqual(try settingsStore.load().modelDirectoryPath, "/Volumes/External/models")
+
+        store.updateBackendModelDirectoryPath("")
+        XCTAssertNil(try settingsStore.load().modelDirectoryPath)
+        XCTAssertEqual(store.backendSettings.defaultModelDirectoryPath, "/tmp/new-index-tts/checkpoints_25")
+    }
+
     func testStartingNewProjectCancelsRunningGeneration() {
         let runner = FakePythonJobRunner()
         let store = makeStore(runner: runner)
@@ -637,6 +659,24 @@ final class TaskStoreTests: XCTestCase {
 
         let snapshot = try XCTUnwrap(projectLibraryStore.loadProjects().first?.snapshot)
         XCTAssertEqual(snapshot.phase, .cancelled)
+        XCTAssertEqual(snapshot.generatedAudios.map(\.status), [.pending])
+    }
+
+    func testCancellationKeepsCompletedAudioAndClearsRunningStateAfterReopening() throws {
+        let library = ProjectLibraryStore(fileURL: temporaryProjectLibraryURL())
+        let store = makeStore(runner: FakePythonJobRunner(), projectLibraryStore: library)
+        store.segments = [Segment(text: "第一段。"), Segment(text: "第二段。")]
+        store.generationSettings.voicePath = "/tmp/voice.wav"
+        store.startGeneration()
+        store.apply(JobEvent(type: "segment_completed", total: 2, index: 1, audio: "/tmp/first.wav"))
+        store.cancelGeneration()
+
+        XCTAssertEqual(store.generatedAudios.map(\.status), [.completed, .pending])
+        XCTAssertEqual(store.generatedAudios.first?.audioPath, "/tmp/first.wav")
+        let saved = try XCTUnwrap(library.loadProjects().first)
+        let restored = makeStore(runner: FakePythonJobRunner(), projectLibraryStore: library)
+        try restored.openProject(saved.id)
+        XCTAssertEqual(restored.generatedAudios.map(\.status), [.completed, .pending])
     }
 
     func testGenerationEventsAfterCancelDoNotChangeCancelledState() {

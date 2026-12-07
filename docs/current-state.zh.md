@@ -4,14 +4,12 @@
 
 ## 工作区
 
-- 主开发目录：`/path/to/TTScc`，直接在 `main` 分支开发。
+- 主开发目录：当前仓库根目录，直接在 `main` 分支开发。
 - 当前集成分支：`main`
+- 当前支持范围为 Apple Silicon Mac（arm64），Intel Mac 不在支持范围内。客户端最低部署版本为 macOS 14，本轮实测系统为 macOS 27.2.1；macOS 14、15、26 等较早版本尚未完成兼容性验证，不将最低部署版本当作已验证承诺。
 - 已移除与 `main` 同提交的旧 `feature/ttscc-mvp` worktree 和分支；独有的临时音频、设计草稿及笔记已保留到主目录的原相对路径。历史文档中的旧 worktree 操作不再适用。
-- IndexTTS 2.5 运行目录：`/path/to/index-tts-2.5`，源码和 `.venv` 保留内置盘；当前模型目录为 `/path/to/external/index-tts-2.5/checkpoints_25`，已保存到本机后端设置的 `indexTTS25.modelDirectoryPath`。运行目录内原 `checkpoints_25` 为指向外置盘模型的符号链接，兼容默认路径。生成前须连接 External Models。
-- 2026-11-16 已将 83 个模型文件迁至外置盘，逐文件 SHA-256 一致，逻辑大小 8,467,722,341 字节（约 7.89 GiB）。临时移开内置模型、禁用联网下载后，外置模型真实生成与 WAV 合成通过（“你好。”，单 beam、160 mel token 上限、4 秒参考音频；输出 1.32 秒、22050 Hz 单声道），随后删除内置原件。校验清单、后端设置备份、日志与测试音频位于 `tmp/model-external-migration-20261116/`；未单独测试情绪文本生成，情绪模型文件已校验完整。
-- 2026-10-05 已将 IndexTTS 两个目录合并：保留 `index-tts-2.5` 原路径，将其从 worktree 转为独立 Git 仓库，完整保留原分支及对象；旧 `index-tts` 目录已删除。旧版未提交的 `uv.lock`、补丁、输入稿件、模型配置和自定义 CLI 脚本归档在 `index-tts-2.5/archive/local-index-tts-20261005/`。已删除 169 MiB 的嵌套 codec 重复权重，保留 CLI 检查使用的 `hf_cache/semantic_codec_model.safetensors`，并清理约 99 MiB 可再生缓存。Git 完整性检查及离线“你好。”真实生成、WAV 合成通过（1.32 秒、22050 Hz 单声道）；验证记录在 `tmp/index-tts-consolidation-20261005/`。TTScc 后端路径及现有虚拟环境路径不变。
-- 2026-09-30 已删除 `checkpoints_25/hf_cache/w2v-bert-2.0/conformer_shaw.pt`（2,329,131,983 字节，约 2.17 GiB）；当前 Transformers 加载 `model.safetensors`。模型目录文件逻辑大小约 8.05 GiB，情绪模型和旧 codec 兼容文件保留。删除前临时移开该文件，在禁用联网下载的环境下完成“你好。”真实生成与 WAV 合成验证（单 beam、160 mel token 上限、4 秒参考音频）；结果为 1.36 秒、22050 Hz 单声道，随后永久删除。验证日志及音频位于 `tmp/weight-cleanup-20260930/`。
-- 已清理旧 `/path/to/index-tts` 中的 13 个模型权重文件和 `.venv`，删除文件的逻辑大小合计约 11.89 GiB；旧仓库源码、本地修改、配置及输入稿件保留。2.5 运行环境和模型独立保留，已完成短句真实生成及 WAV 合成验证。
+- 后端运行目录与模型目录由使用者在后端设置中选择，模型可放外置磁盘。源码与文档不记录个人机器的实际位置。
+- 本地模型迁移与清理已完成校验；机器相关备份、日志和测试音频仅保留在忽略目录 `tmp/`，不随源码发布。
 
 ## 当前产品能力
 
@@ -27,7 +25,7 @@
 - 生成参数都有明确系统默认值和 UI 区间限制；数值参数采用检查器风格的紧凑 slider 行，左侧显示参数名、右侧默认显示纯文本数值，点击数值后才切换为输入框；可一键重置参数，重置不影响当前音色。
 - Emotion weight 有默认值，但只有填写 Emotion audio/text/vector 任一情绪来源时才会传给后端。
 - 运算设备默认“自动”，自动时不向 IndexTTS 推理实例传 `device`，由 IndexTTS 自动选择 CUDA/XPU/MPS/CPU；高级标签可手动指定 MPS、CPU 或 CUDA。
-- 侧边栏“后端设置”仅支持 IndexTTS 2.5，保存一套运行目录与模型目录；Python 路径由运行目录自动推导。旧双版本设置读取时保留其中的 2.5 自定义路径，不受旧版本选择影响；只有旧版 2 平面设置时改用默认 2.5 路径，迁移后只保存 `indexTTS25`。
+- 侧边栏“后端设置”仅支持 IndexTTS 2.5，目录选择后自动保存并检查。默认只需选择运行目录，模型使用其 `checkpoints_25`；开启“模型存放在其他位置”后显示模型目录选择，已有自定义模型路径自动开启并保留。关闭此选项时恢复默认模型位置。Python 路径由运行目录自动推导，完整路径检查收在默认折叠的“诊断详情”，页面仅显示简要状态。旧双版本设置读取时保留其中的 2.5 自定义路径，不受旧版本选择影响；只有旧版 2 平面设置时改用默认 2.5 路径，迁移后只保存 `indexTTS25`。
 - IndexTTS 2.5 固定使用中文语言标记 `ZH` 和 `duration_factor=1.0`，暂不提供语言或速度控件。已移除 IndexTTS 2 生成和版本切换；现有项目与音频仍可打开、试听、合成及导出。
 - 入口 sidebar 提供“外观”设置，可在“原生青绿”“暖纸面”“莓粉 Pro”“暗色 Studio”四套主题间切换，并可选择跟随系统、浅色或深色模式；主题偏好是本机 app 设置，不写入项目快照。
 - 工作台采用系统默认窗口、标题栏和 `NavigationSplitView`：项目名称通过原生标题显示，标题栏不重复显示生成状态；编辑分段和导出保留在工具栏操作区，右缘与下方内容对齐。已移除 AppKit 窗口样式、标题栏背景/分隔线覆盖、自定义标题拖拽区域，以及侧栏宽度和 split-view 样式设置。生成参数栏和入口页使用原生侧栏。macOS 26 及以上保留系统侧栏开关的工具栏项及左侧栏顶部位置，仅将其按钮视图换成无边框图标按钮，绑定 `NavigationSplitView` 的显示状态；编辑和导出按钮隐藏胶囊共享背景。旧系统保留默认侧栏按钮。工具栏导出弹出面板和 File 菜单保留原有导出能力。
@@ -43,11 +41,15 @@
 - 通过 Python 后端串行调用 IndexTTS，使用 JSON payload 和 JSONL 事件汇报进度；TTScc 自有 `ttscc_indextts_adapter.py` 仅调用 `infer_v2_5`，每个任务只加载一次模型。
 - 分段 WAV 的合成由 TTScc 后端使用 Python 标准库完成；合成前检查声道、采样宽度和采样率，并通过同目录临时文件原子替换目标。
 - 项目音频放在项目专属目录；删除项目会删除该项目托管的分段音频和合成音频。
-- 生成中可取消；取消后忽略旧事件，避免污染下一次任务。
+- 生成中可取消；取消后忽略旧事件，避免污染下一次任务。正在生成的条目恢复“待生成”，保留已完成的段落；打开中断项目时也会归一化仍在运行的条目状态。
 
 ## 架构摘要
 
+- 已清理公开文件中的个人路径与设备名称，并匿名化待发布 `main` 历史的作者身份及路径。原历史备份仅保存在被忽略的本地 `tmp/`；发布时只推送 `main`，不使用包含开发工具内部引用的镜像推送。应用通用标识为 `local.ttscc.TTScc`，项目与音色仍存储在原有的 `Application Support/TTScc` 目录。
+- 中英文 README 已加入两张浅色 GUI 截图：`docs/images/import-light.jpg` 与 `docs/images/review-light.jpg`。使用原创示例文稿，审核图包含五段真实生成并合成后的音频；截图不显示个人路径或参考音色文件名。
+- 发布范围仅为源码，不提供预编译 App 下载。TTScc 自有代码采用根目录 `LICENSE` 中的 MIT 许可；IndexTTS 代码、模型及其他外部依赖不在此授权范围，固定版本的许可边界与上游中英文条款差异见 `THIRD_PARTY_NOTICES.md`。
 - 面向使用者的构建、后端安装、配置与故障排查见根目录 `README.md`。GitHub CI 使用 macOS 26 ARM64 / Xcode 26.6 / Python 3.11，运行 Swift、完整 Python 测试和 Release 打包检查；不加载真实模型、不发布安装包。
+- 2026-12-07 的本地功能、GUI、固定版本和独立安装环境检查见 `docs/validation-2026-12-07.zh.md`；模型运行文件校验清单见 `docs/indextts-2.5-model-sha256.txt`。
 - `script/build_and_run.sh --build-only release` 只构建不启动；`script/check_app_bundle.py` 在临时目录校验包内资源并执行模拟生成与合成。
 
 - 两个 Python 后端脚本由 SwiftPM 资源 target 管理，App 打包时复制对应资源 bundle；运行时从资源包定位，不再依赖源码目录。显式 `TTSCC_BACKEND_SCRIPT` 环境变量仍可覆盖调试脚本。
@@ -103,7 +105,7 @@
 
 按 `docs/codex-token-rules.zh.md` 的“验证”小节执行。完整验证命令也以该文档为准。
 
-GUI 默认不远程验证。涉及界面行为时，最终写 `GUI manual check: pending`。
+允许使用 Computer Use 做 GUI 测试。界面改动应实际验证相关显示与交互，测试后恢复原设置；最终只汇报实际完成的验证范围。
 
 ## 历史文档
 

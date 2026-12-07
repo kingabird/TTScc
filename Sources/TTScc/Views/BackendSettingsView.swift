@@ -3,8 +3,8 @@ import SwiftUI
 struct BackendSettingsView: View {
     @Bindable var store: TaskStore
     @Environment(\.themePalette) private var palette
-    @State private var draftRootPath = ""
-    @State private var draftModelDirectoryPath = ""
+    @State private var usesCustomModelDirectory = false
+    @State private var showsDiagnostics = false
     @State private var checks: [BackendSettingsCheck] = []
 
     var body: some View {
@@ -13,66 +13,48 @@ struct BackendSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("后端设置")
                         .font(.title2.weight(.semibold))
-                    Text("配置本机 IndexTTS 2.5 目录和模型目录。Python 路径会自动推导。")
+                    Text("选择已安装的 IndexTTS 2.5 目录，设置会自动保存。")
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("IndexTTS 2.5 目录")
-                            .frame(width: 120, alignment: .leading)
-                        TextField("IndexTTS 2.5 目录", text: $draftRootPath)
-                            .textFieldStyle(.roundedBorder)
-
-                        Button {
-                            saveDraftPath()
-                        } label: {
-                            Label("保存", systemImage: "checkmark")
-                        }
-
-                        Button {
-                            chooseIndexTTSDirectory()
-                        } label: {
-                            Label("选择", systemImage: "folder")
-                        }
+                VStack(alignment: .leading, spacing: 16) {
+                    directoryRow("IndexTTS 2.5 目录", path: store.backendSettings.indexTTSRootPath) {
+                        guard let url = FilePanel.openDirectory() else { return }
+                        store.updateBackendIndexTTSRootPath(url.path)
+                        refreshChecks()
                     }
 
-                    derivedPathRow("Python", value: store.backendSettings.indexTTSPythonPath)
-                    derivedPathRow("推导模型目录", value: store.backendSettings.derivedModelDirectoryPath)
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("模型目录")
-                            .frame(width: 120, alignment: .leading)
-                        TextField("留空使用推导模型目录", text: $draftModelDirectoryPath)
-                            .textFieldStyle(.roundedBorder)
-
-                        Button {
-                            saveDraftModelDirectory()
-                        } label: {
-                            Label("保存", systemImage: "checkmark")
+                    Toggle("模型存放在其他位置", isOn: Binding(
+                        get: { usesCustomModelDirectory },
+                        set: { enabled in
+                            usesCustomModelDirectory = enabled
+                            if !enabled {
+                                store.updateBackendModelDirectoryPath("")
+                                refreshChecks()
+                            }
                         }
+                    ))
+                    .toggleStyle(.checkbox)
 
-                        Button {
-                            chooseModelDirectory()
-                        } label: {
-                            Label("选择", systemImage: "folder")
+                    if usesCustomModelDirectory {
+                        directoryRow("模型目录", path: store.backendSettings.modelDirectoryPath ?? "") {
+                            guard let url = FilePanel.openDirectory() else { return }
+                            store.updateBackendModelDirectoryPath(url.path)
+                            usesCustomModelDirectory = hasCustomModelDirectory
+                            refreshChecks()
                         }
+                    } else {
+                        Text("自动使用 IndexTTS 目录中的 checkpoints_25 文件夹。")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                     }
-                    derivedPathRow("当前模型目录", value: store.backendSettings.defaultModelDirectoryPath)
-                    derivedPathRow("后端脚本", value: AppPaths.backendScript.path)
-                    derivedPathRow("IndexTTS 适配器", value: AppPaths.backendAdapterScript.path)
 
-                    HStack(spacing: 10) {
-                        Button {
-                            checks = store.backendSettingsChecks()
-                        } label: {
-                            Label("测试配置", systemImage: "checkmark.circle")
-                        }
-
-                        Button {
-                            store.resetBackendSettingsToDefault()
-                            refreshDraftsAndChecks()
-                        } label: {
-                            Label("恢复默认", systemImage: "arrow.counterclockwise")
+                    Divider()
+                    HStack(alignment: .top, spacing: 12) {
+                        configurationStatus
+                        Spacer(minLength: 12)
+                        Button("重新检查", systemImage: "arrow.clockwise") {
+                            refreshChecks()
                         }
                     }
                 }
@@ -83,10 +65,11 @@ struct BackendSettingsView: View {
                         .stroke(palette.border, lineWidth: 1)
                 }
 
-                if !checks.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("检查结果")
-                            .font(.headline)
+                DisclosureGroup(isExpanded: $showsDiagnostics) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("仅检查路径、文件和 Python 可执行权限，不会加载模型或验证生成能力。")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
                         ForEach(checks) { check in
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -95,8 +78,6 @@ struct BackendSettingsView: View {
                                     Text(check.detail)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
                                         .textSelection(.enabled)
                                 }
                             } icon: {
@@ -105,12 +86,18 @@ struct BackendSettingsView: View {
                             }
                         }
                     }
-                    .padding(16)
-                    .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .stroke(palette.border, lineWidth: 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                } label: {
+                    Button {
+                        showsDiagnostics.toggle()
+                    } label: {
+                        Text("诊断详情")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(showsDiagnostics ? "已展开" : "已收起")
                 }
 
                 Spacer(minLength: 0)
@@ -119,48 +106,66 @@ struct BackendSettingsView: View {
         }
         .background(palette.windowBackground)
         .onAppear {
-            refreshDraftsAndChecks()
+            // Reading existing settings must not rewrite an external model path.
+            usesCustomModelDirectory = hasCustomModelDirectory
+            refreshChecks()
         }
     }
 
-    private func derivedPathRow(_ title: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(title)
-                .frame(width: 120, alignment: .leading)
-            Text(value.isEmpty ? "请先选择 IndexTTS 2.5 目录" : value)
-                .font(.callout.monospaced())
+    private var hasCustomModelDirectory: Bool {
+        !(store.backendSettings.modelDirectoryPath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    private var needsCustomModelDirectory: Bool {
+        usesCustomModelDirectory && !hasCustomModelDirectory
+    }
+
+    private var failedChecks: [BackendSettingsCheck] {
+        checks.filter { !$0.isPassing }
+    }
+
+    @ViewBuilder
+    private var configurationStatus: some View {
+        if store.backendSettings.indexTTSRootPath.isEmpty {
+            Label("请先选择 IndexTTS 2.5 目录", systemImage: "folder")
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
+        } else if needsCustomModelDirectory {
+            Label("请选择模型目录；选择前仍使用默认位置。", systemImage: "folder")
+                .foregroundStyle(.secondary)
+        } else if !checks.isEmpty && failedChecks.isEmpty {
+            Label("路径检查通过", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(palette.statusSuccess)
+        } else if !failedChecks.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("配置需要检查", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(palette.statusError)
+                Text("未通过：\(failedChecks.map(\.title).joined(separator: "、"))。请展开诊断详情查看路径。")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
-    private func chooseIndexTTSDirectory() {
-        guard let url = FilePanel.openDirectory() else { return }
-        draftRootPath = url.path
-        saveDraftPath()
+    private func directoryRow(_ title: String, path: String, choose: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.callout.weight(.medium))
+                Text(path.isEmpty ? "尚未选择" : path)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(path)
+            }
+            Spacer(minLength: 12)
+            Button(path.isEmpty ? "选择…" : "更换…", systemImage: "folder", action: choose)
+                .accessibilityLabel("\(path.isEmpty ? "选择" : "更换")\(title)")
+        }
     }
 
-    private func chooseModelDirectory() {
-        guard let url = FilePanel.openDirectory() else { return }
-        draftModelDirectoryPath = url.path
-        saveDraftModelDirectory()
-    }
-
-    private func saveDraftPath() {
-        store.updateBackendIndexTTSRootPath(draftRootPath)
-        refreshDraftsAndChecks()
-    }
-
-    private func saveDraftModelDirectory() {
-        store.updateBackendModelDirectoryPath(draftModelDirectoryPath)
-        refreshDraftsAndChecks()
-    }
-
-    private func refreshDraftsAndChecks() {
-        draftRootPath = store.backendSettings.indexTTSRootPath
-        draftModelDirectoryPath = store.backendSettings.modelDirectoryPath ?? ""
+    private func refreshChecks() {
         checks = store.backendSettingsChecks()
     }
 }

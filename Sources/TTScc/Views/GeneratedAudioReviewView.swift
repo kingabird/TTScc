@@ -588,7 +588,7 @@ private struct GeneratedAudioRow: View {
     private var statusText: String {
         switch audio.status {
         case .pending:
-            audio.audioPath == nil ? "等待" : "待重新生成"
+            audio.audioPath == nil ? "待生成" : "待重新生成"
         case .running:
             "生成中"
         case .completed:

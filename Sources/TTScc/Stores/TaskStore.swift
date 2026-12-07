@@ -422,6 +422,7 @@ public final class TaskStore {
     public func cancelGeneration() {
         runner.cancel()
         phase = .cancelled
+        resetInterruptedAudioStates()
         activeGenerationSegments = nil
         activeRegenerationAudioID = nil
         activeSelectedRegenerationAudioIDs = nil
@@ -928,6 +929,9 @@ public final class TaskStore {
         totalSegments = snapshot.totalSegments
         currentSegmentPreview = snapshot.currentSegmentPreview
         generatedAudios = snapshot.generatedAudios
+        if restoringInFlightPhase {
+            resetInterruptedAudioStates()
+        }
         audioReviewDraftState = AudioReviewDraftState()
         finalOutputPath = snapshot.finalOutputPath
         errorMessage = snapshot.errorMessage
@@ -969,6 +973,13 @@ public final class TaskStore {
         guard phase == .generatingSegments || phase == .concatenating else { return }
         runner.cancel()
         isIgnoringGenerationEvents = true
+    }
+
+    private func resetInterruptedAudioStates() {
+        for index in generatedAudios.indices where generatedAudios[index].status == .running {
+            generatedAudios[index].status = .pending
+            generatedAudios[index].errorMessage = nil
+        }
     }
 
     private func completedCount(from event: JobEvent) -> Int {

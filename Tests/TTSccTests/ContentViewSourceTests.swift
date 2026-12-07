@@ -223,7 +223,7 @@ final class ContentViewSourceTests: XCTestCase {
         XCTAssertTrue(source.contains("case appearance"))
         XCTAssertTrue(source.contains("AppearanceSettingsView()"))
         XCTAssertTrue(source.contains("\"外观\""))
-        XCTAssertTrue(source.contains("\"paintpalette\""))
+        XCTAssertTrue(source.contains("\"circle.lefthalf.filled\""))
     }
 
     func testAppearanceSettingsViewOffersThemeAndModeControls() throws {

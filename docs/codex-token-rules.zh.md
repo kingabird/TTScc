@@ -40,8 +40,9 @@ python3 -m pytest BackendTests/test_ttscc_backend.py -q
 - 成功时只汇报命令和结果数量。
 - 失败时汇报命令、退出码、失败段和相关文件。
 - 最终汇报必须说明本次实际验证范围；如果没有跑完整验证，说明原因，例如“纯文档改动，仅检查 diff”或“只改 UI 源码结构，跑了相关 SourceTests，未跑后端测试”。
-- GUI 行为默认由用户人工确认，不使用 Computer Use。
-- 涉及 UI 的最终汇报使用 `GUI manual check: pending`，不要写 `GUI verified`。
+- 允许使用 Computer Use 进行 GUI 测试；涉及可见样式或交互的改动，应在构建后实际操作并检查界面。
+- GUI 验证应覆盖本次改动涉及的状态（例如选中、展开/收起、明暗模式），测试后恢复原设置，不修改用户业务数据。
+- 最终汇报说明实际验证过的 GUI 行为；未验证的部分明确标注，不将编译或启动成功视为 GUI 验证通过。
 
 ## Git
 

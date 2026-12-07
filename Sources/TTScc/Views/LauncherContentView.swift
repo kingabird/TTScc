@@ -11,8 +11,14 @@ struct LauncherContentView: View {
         NavigationSplitView(columnVisibility: $sidebarVisibility) {
             List(selection: $selectedSection) {
                 ForEach(SidebarSection.allCases, id: \.self) { section in
-                    Label(section.title, systemImage: section.systemImage)
-                        .tag(section)
+                    Label {
+                        Text(section.title)
+                    } icon: {
+                        Image(systemName: section.systemImage)
+                            .symbolRenderingMode(.monochrome)
+                            .foregroundStyle(Color(nsColor: .labelColor))
+                    }
+                    .tag(section)
                 }
             }
             .listStyle(.sidebar)
@@ -63,11 +69,11 @@ private extension SidebarSection {
         case .importText:
             "text.page"
         case .existingProjects:
-            "tray.full"
+            "folder"
         case .backendSettings:
             "gearshape"
         case .appearance:
-            "paintpalette"
+            "circle.lefthalf.filled"
         }
     }
 }
