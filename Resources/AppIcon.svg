@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">TTScc — document to speech</title>
+  <rect x="64" y="64" width="896" height="896" rx="206" fill="#09685F"/>
+
+  <path fill="#F7FFFC" d="M263 276h149l104 104v324a44 44 0 0 1-44 44H263a44 44 0 0 1-44-44V320a44 44 0 0 1 44-44Z"/>
+  <path fill="#09685F" d="M398 276h28v75a15 15 0 0 0 15 15h75v28h-75a43 43 0 0 1-43-43Z"/>
+  <g fill="#09685F">
+    <rect x="279" y="428" width="138" height="33" rx="16.5"/>
+    <rect x="279" y="500" width="174" height="33" rx="16.5"/>
+    <rect x="279" y="572" width="111" height="33" rx="16.5"/>
+  </g>
+
+  <g fill="#A9F4CB">
+    <rect x="558" y="448" width="56" height="128" rx="28"/>
+    <rect x="650" y="348" width="56" height="328" rx="28"/>
+    <rect x="742" y="410" width="56" height="204" rx="28"/>
+  </g>
+</svg>

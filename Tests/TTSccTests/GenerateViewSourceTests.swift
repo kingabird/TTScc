@@ -669,7 +669,7 @@ final class GenerateViewSourceTests: XCTestCase {
             "GenerateView should have an empty-audio state for centering progress and actions before generation starts."
         )
         XCTAssertTrue(
-            source.contains("GenerationProgressView(store: store, showsDiagnosticLogs: false)")
+            source.contains("GenerationProgressView(store: store)")
                 && source.contains("footerActions"),
             "The empty state should keep progress above the generation action buttons."
         )

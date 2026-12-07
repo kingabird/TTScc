@@ -1,13 +1,16 @@
 # TTScc 当前状态
 
-更新日期：2026-09-23
+更新日期：2026-11-16
 
 ## 工作区
 
 - 主开发目录：`/path/to/TTScc`，直接在 `main` 分支开发。
 - 当前集成分支：`main`
 - 已移除与 `main` 同提交的旧 `feature/ttscc-mvp` worktree 和分支；独有的临时音频、设计草稿及笔记已保留到主目录的原相对路径。历史文档中的旧 worktree 操作不再适用。
-- IndexTTS 2.5 默认运行目录：`/path/to/index-tts-2.5`；默认模型目录为其 `checkpoints_25`
+- IndexTTS 2.5 运行目录：`/path/to/index-tts-2.5`，源码和 `.venv` 保留内置盘；当前模型目录为 `/path/to/external/index-tts-2.5/checkpoints_25`，已保存到本机后端设置的 `indexTTS25.modelDirectoryPath`。运行目录内原 `checkpoints_25` 为指向外置盘模型的符号链接，兼容默认路径。生成前须连接 External Models。
+- 2026-11-16 已将 83 个模型文件迁至外置盘，逐文件 SHA-256 一致，逻辑大小 8,467,722,341 字节（约 7.89 GiB）。临时移开内置模型、禁用联网下载后，外置模型真实生成与 WAV 合成通过（“你好。”，单 beam、160 mel token 上限、4 秒参考音频；输出 1.32 秒、22050 Hz 单声道），随后删除内置原件。校验清单、后端设置备份、日志与测试音频位于 `tmp/model-external-migration-20261116/`；未单独测试情绪文本生成，情绪模型文件已校验完整。
+- 2026-10-05 已将 IndexTTS 两个目录合并：保留 `index-tts-2.5` 原路径，将其从 worktree 转为独立 Git 仓库，完整保留原分支及对象；旧 `index-tts` 目录已删除。旧版未提交的 `uv.lock`、补丁、输入稿件、模型配置和自定义 CLI 脚本归档在 `index-tts-2.5/archive/local-index-tts-20261005/`。已删除 169 MiB 的嵌套 codec 重复权重，保留 CLI 检查使用的 `hf_cache/semantic_codec_model.safetensors`，并清理约 99 MiB 可再生缓存。Git 完整性检查及离线“你好。”真实生成、WAV 合成通过（1.32 秒、22050 Hz 单声道）；验证记录在 `tmp/index-tts-consolidation-20261005/`。TTScc 后端路径及现有虚拟环境路径不变。
+- 2026-09-30 已删除 `checkpoints_25/hf_cache/w2v-bert-2.0/conformer_shaw.pt`（2,329,131,983 字节，约 2.17 GiB）；当前 Transformers 加载 `model.safetensors`。模型目录文件逻辑大小约 8.05 GiB，情绪模型和旧 codec 兼容文件保留。删除前临时移开该文件，在禁用联网下载的环境下完成“你好。”真实生成与 WAV 合成验证（单 beam、160 mel token 上限、4 秒参考音频）；结果为 1.36 秒、22050 Hz 单声道，随后永久删除。验证日志及音频位于 `tmp/weight-cleanup-20260930/`。
 - 已清理旧 `/path/to/index-tts` 中的 13 个模型权重文件和 `.venv`，删除文件的逻辑大小合计约 11.89 GiB；旧仓库源码、本地修改、配置及输入稿件保留。2.5 运行环境和模型独立保留，已完成短句真实生成及 WAV 合成验证。
 
 ## 当前产品能力
@@ -46,6 +49,7 @@
 
 - 构建脚本显式使用当前 Xcode macOS SDK，并向链接器分别传入最低系统版本与实际 SDK 版本，避免可执行文件把 SDK 误记为部署目标而触发旧版窗口外观；最低运行版本仍为 macOS 14。
 
+- 应用图标使用纯色青绿底板、白色文稿和薄荷绿声波。矢量源图为 `Resources/AppIcon.svg`，预览为 `Resources/AppIcon.png`。多尺寸 `Resources/TTScc.icns` 由 `script/build_and_run.sh` 复制到 App Resources，并通过 `CFBundleIconFile` 注册。
 - 主工作台使用具名的单实例 `Window`。`AppCommands` 发出导航请求时显式打开/唤回主窗口；入口完成导入或打开项目后先打开工作台，再关闭入口。主窗口重新出现时处理待办导航并保留内存中的项目，避免重新加载快照覆盖当前内容；关闭全部窗口后仍可通过菜单新建。
 - `ContentView` 只保留主窗口入口/工作台状态切换和 App 菜单命令路由；入口窗口、入口 sidebar、工作台框架、toolbar、后端设置和已有项目列表已拆为独立 SwiftUI 视图文件。
 - `TTSccApp` 通过 `AppStorage` 保存主题和明暗模式。`AppDelegate` 在应用层设置 AppKit 外观，跟随系统时清除覆盖。两个窗口通过 `AppThemeModifier` 根据窗口当前的明暗模式解析语义色板，主题预览也采用同一模式。

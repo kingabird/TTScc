@@ -1,20 +1,6 @@
 import Observation
 import Foundation
 
-public struct GenerationSegmentProgress: Identifiable, Equatable {
-    public enum Status: Equatable {
-        case pending
-        case running
-        case completed
-    }
-
-    public let id: Segment.ID
-    public let ordinal: Int
-    public let text: String
-    public let status: Status
-    public let progress: Double?
-}
-
 @Observable
 public final class TaskStore {
     public var sourceText: String
@@ -444,24 +430,6 @@ public final class TaskStore {
         currentSegmentIndex = nil
         isIgnoringGenerationEvents = true
         saveCurrentProject()
-    }
-
-    public var generationSegmentProgresses: [GenerationSegmentProgress] {
-        let progressSegments = activeGenerationSegments ?? segments.filter {
-            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-
-        return progressSegments.enumerated().map { index, segment in
-            let ordinal = index + 1
-            let status = segmentStatus(for: ordinal)
-            return GenerationSegmentProgress(
-                id: segment.id,
-                ordinal: ordinal,
-                text: segment.text,
-                status: status,
-                progress: progressValue(for: status)
-            )
-        }
     }
 
     public func apply(_ event: JobEvent) {
@@ -1001,29 +969,6 @@ public final class TaskStore {
         guard phase == .generatingSegments || phase == .concatenating else { return }
         runner.cancel()
         isIgnoringGenerationEvents = true
-    }
-
-    private func segmentStatus(for ordinal: Int) -> GenerationSegmentProgress.Status {
-        if phase == .completed || phase == .awaitingConcat || phase == .concatenating || ordinal <= completedSegments {
-            return .completed
-        }
-
-        if phase == .generatingSegments && currentSegmentIndex == ordinal {
-            return .running
-        }
-
-        return .pending
-    }
-
-    private func progressValue(for status: GenerationSegmentProgress.Status) -> Double? {
-        switch status {
-        case .pending:
-            return 0
-        case .running:
-            return nil
-        case .completed:
-            return 1
-        }
     }
 
     private func completedCount(from event: JobEvent) -> Int {

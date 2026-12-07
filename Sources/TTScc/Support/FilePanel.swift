@@ -2,15 +2,6 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum FilePanel {
-    static func openFile(allowedContentTypes: [UTType]) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = allowedContentTypes
-        return panel.runModal() == .OK ? panel.url : nil
-    }
-
     static func openDirectory() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

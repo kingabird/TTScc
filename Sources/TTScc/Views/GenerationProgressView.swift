@@ -2,7 +2,6 @@ import SwiftUI
 
 struct GenerationProgressView: View {
     @Bindable var store: TaskStore
-    var showsDiagnosticLogs = true
     @Environment(\.themePalette) private var palette
 
     private var progress: Double {
@@ -33,10 +32,6 @@ struct GenerationProgressView: View {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(palette.statusError)
                     .textSelection(.enabled)
-            }
-
-            if showsDiagnosticLogs {
-                DiagnosticLogView(store: store)
             }
         }
     }
@@ -110,65 +105,6 @@ struct DiagnosticLogView: View {
             }
             .padding(10)
             .background(palette.surfaceMuted, in: RoundedRectangle(cornerRadius: 8))
-        }
-    }
-}
-
-private struct SegmentProgressRow: View {
-    let segment: GenerationSegmentProgress
-    @Environment(\.themePalette) private var palette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                Text(String(format: "%02d", segment.ordinal))
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(statusColor)
-                    .frame(width: 26, alignment: .leading)
-
-                Text(segment.text)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer()
-
-                Text(statusText)
-                    .font(.caption2)
-                    .foregroundStyle(statusColor)
-            }
-
-            if let progress = segment.progress {
-                ProgressView(value: progress)
-                    .progressViewStyle(.linear)
-                    .tint(palette.accent)
-            } else {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .tint(palette.accent)
-            }
-        }
-    }
-
-    private var statusText: String {
-        switch segment.status {
-        case .pending:
-            "等待"
-        case .running:
-            "生成中"
-        case .completed:
-            "完成"
-        }
-    }
-
-    private var statusColor: Color {
-        switch segment.status {
-        case .pending:
-            palette.textSecondary
-        case .running:
-            palette.accent
-        case .completed:
-            palette.statusSuccess
         }
     }
 }

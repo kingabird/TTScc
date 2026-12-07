@@ -177,7 +177,7 @@ struct GenerateView: View {
 
     private var emptyAudioGenerationState: some View {
         VStack(spacing: 16) {
-            GenerationProgressView(store: store, showsDiagnosticLogs: false)
+            GenerationProgressView(store: store)
                 .frame(maxWidth: 640)
 
             footerActions
@@ -191,7 +191,7 @@ struct GenerateView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    GenerationProgressView(store: store, showsDiagnosticLogs: false)
+                    GenerationProgressView(store: store)
 
                     if !store.generatedAudios.isEmpty {
                         GeneratedAudioReviewView(

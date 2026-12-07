@@ -1064,26 +1064,6 @@ final class TaskStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: projectStorageDirectory.appendingPathComponent(projectID.uuidString).path))
     }
 
-    func testGenerationSegmentProgressesTrackCurrentAndCompletedSegments() {
-        let store = makeStore()
-        store.segments = [
-            Segment(text: "第一段。"),
-            Segment(text: "第二段。")
-        ]
-
-        store.apply(JobEvent(type: "job_started", total: 2))
-        store.apply(JobEvent(type: "segment_started", total: 2, index: 1))
-
-        XCTAssertEqual(store.generationSegmentProgresses.map(\.status), [.running, .pending])
-        XCTAssertEqual(store.generationSegmentProgresses.map(\.progress), [nil, 0])
-
-        store.apply(JobEvent(type: "segment_completed", total: 2, index: 1))
-        store.apply(JobEvent(type: "segment_started", total: 2, index: 2))
-
-        XCTAssertEqual(store.generationSegmentProgresses.map(\.status), [.completed, .running])
-        XCTAssertEqual(store.generationSegmentProgresses.map(\.progress), [1, nil])
-    }
-
     private func makeStore(
         runner: any PythonJobRunning = FakePythonJobRunner(),
         projectLibraryStore: ProjectLibraryStore? = nil,
