@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct ContentView: View {
@@ -51,11 +50,6 @@ struct ContentView: View {
                 store.selectedStep = .edit
             }
         }
-        .background(
-            WindowAccessor { window in
-                configureMainWindowChrome(window, usesWorkspaceChrome: rootContentMode == .workspace)
-            }
-        )
         .confirmationDialog(
             "关闭当前项目？",
             isPresented: Binding(
@@ -89,43 +83,19 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder
     private var workspaceView: some View {
-        if #available(macOS 15.0, *) {
-            workspaceContent
-                .toolbar(removing: .title)
-        } else {
-            workspaceContent
-        }
-    }
-
-    private var workspaceContent: some View {
         ProjectWorkflowView(store: store)
+            .modifier(ProjectWorkspaceTitle(store: store))
             .toolbar {
-                if store.selectedStep == .generate {
-                    ToolbarItem(placement: .navigation) {
-                        Button {
-                            toggleSystemSidebar()
-                        } label: {
-                            Label("显示/隐藏参数栏", systemImage: "sidebar.left")
-                        }
-                        .help("显示/隐藏参数栏")
-                    }
-                }
-
                 if #available(macOS 26.0, *) {
-                    ToolbarItem(placement: .principal) {
-                        ProjectWorkspaceToolbarTitle(store: store)
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        ProjectWorkspaceToolbarActions(store: store)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 } else {
-                    ToolbarItem(placement: .principal) {
-                        ProjectWorkspaceToolbarTitle(store: store)
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        ProjectWorkspaceToolbarActions(store: store)
                     }
-                }
-
-                ToolbarItemGroup(placement: .primaryAction) {
-                    ProjectWorkspaceToolbarActions(store: store)
                 }
             }
     }
@@ -215,10 +185,6 @@ struct ContentView: View {
 
     private func rememberLastOpenedProject() {
         lastOpenedProjectID = store.currentProjectID.uuidString
-    }
-
-    private func toggleSystemSidebar() {
-        NSApp.sendAction(#selector(NSSplitViewController.toggleSidebar(_:)), to: nil, from: nil)
     }
 }
 

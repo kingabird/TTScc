@@ -61,6 +61,10 @@ final class AppThemeSourceTests: XCTestCase {
     func testThemeEnvironmentExposesPaletteAndSelectionActions() throws {
         let source = try sourceFile("Sources/TTScc/Support/ThemeEnvironment.swift")
 
+        XCTAssertTrue(source.contains("@Environment(\\.colorScheme) private var colorScheme"))
+        XCTAssertTrue(source.contains("ThemePalette.palette(theme: theme, colorScheme: colorScheme)"))
+        XCTAssertTrue(source.contains(".environment(\\.themePalette, palette)"))
+        XCTAssertTrue(source.contains(".tint(palette.accent)"))
         XCTAssertTrue(source.contains("var themePalette: ThemePalette"))
         XCTAssertTrue(source.contains("var appTheme: AppTheme"))
         XCTAssertTrue(source.contains("var appAppearanceMode: AppAppearanceMode"))

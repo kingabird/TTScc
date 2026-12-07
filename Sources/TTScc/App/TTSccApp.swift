@@ -5,64 +5,40 @@ import Observation
 @main
 struct TTSccApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @Environment(\.colorScheme) private var systemColorScheme
     @AppStorage("appearanceTheme") private var appearanceThemeRawValue = AppTheme.nativeTeal.rawValue
-    @AppStorage("appearanceMode") private var appearanceModeRawValue = AppAppearanceMode.system.rawValue
+    @AppStorage(AppAppearanceMode.defaultsKey) private var selectedAppearanceMode = AppAppearanceMode.system
     @State private var store = TaskStore()
     @State private var navigation = AppNavigationStore()
 
     var body: some Scene {
         Window("TTScc", id: AppWindowID.workspace) {
             ContentView(store: store, navigation: navigation)
-                .frame(minWidth: 980, minHeight: 680)
-                .environment(\.themePalette, resolvedPalette)
-                .environment(\.appTheme, selectedTheme)
-                .environment(\.appAppearanceMode, selectedAppearanceMode)
-                .environment(\.setAppTheme, setTheme)
-                .environment(\.setAppAppearanceMode, setAppearanceMode)
-                .tint(resolvedPalette.accent)
-                .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
+                .modifier(themeModifier)
         }
+        .defaultSize(width: 1100, height: 760)
         .commands {
             AppCommands(store: store, navigation: navigation)
         }
 
         Window("TTScc", id: AppWindowID.launcher) {
             LauncherWindowView(store: store, navigation: navigation)
-                .frame(minWidth: 720, minHeight: 520)
-                .environment(\.themePalette, resolvedPalette)
-                .environment(\.appTheme, selectedTheme)
-                .environment(\.appAppearanceMode, selectedAppearanceMode)
-                .environment(\.setAppTheme, setTheme)
-                .environment(\.setAppAppearanceMode, setAppearanceMode)
-                .tint(resolvedPalette.accent)
-                .preferredColorScheme(selectedAppearanceMode.preferredColorScheme)
+                .modifier(themeModifier)
         }
         .defaultSize(width: 820, height: 620)
     }
 
-    private var selectedTheme: AppTheme {
-        AppTheme(rawValue: appearanceThemeRawValue) ?? .nativeTeal
-    }
-
-    private var selectedAppearanceMode: AppAppearanceMode {
-        AppAppearanceMode(rawValue: appearanceModeRawValue) ?? .system
-    }
-
-    private var resolvedPalette: ThemePalette {
-        ThemePalette.palette(
-            theme: selectedTheme,
+    private var themeModifier: AppThemeModifier {
+        AppThemeModifier(
+            theme: AppTheme(rawValue: appearanceThemeRawValue) ?? .nativeTeal,
             appearanceMode: selectedAppearanceMode,
-            systemColorScheme: systemColorScheme
+            setTheme: { appearanceThemeRawValue = $0.rawValue },
+            setAppearanceMode: setAppearanceMode
         )
     }
 
-    private func setTheme(_ theme: AppTheme) {
-        appearanceThemeRawValue = theme.rawValue
-    }
-
     private func setAppearanceMode(_ mode: AppAppearanceMode) {
-        appearanceModeRawValue = mode.rawValue
+        selectedAppearanceMode = mode
+        appDelegate.applyAppearanceMode(mode)
     }
 }
 
@@ -105,8 +81,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        let savedMode = UserDefaults.standard.string(forKey: AppAppearanceMode.defaultsKey)
+            .flatMap(AppAppearanceMode.init(rawValue:))
+        applyAppearanceMode(savedMode ?? .system)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applyAppearanceMode(_ mode: AppAppearanceMode) {
+        NSApp.appearance = mode.appKitAppearance
     }
 }

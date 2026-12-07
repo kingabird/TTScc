@@ -5,6 +5,13 @@ MODE="${1:-run}"
 APP_NAME="TTScc"
 BUNDLE_ID="local.ttscc.TTScc"
 MIN_SYSTEM_VERSION="14.0"
+MACOS_SDK_PATH="$(xcrun --sdk macosx --show-sdk-path)"
+MACOS_SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+# Keep the linked SDK distinct from the deployment target. AppKit uses it
+# to select native window/sidebar behavior on newer macOS releases.
+BUILD_ARGUMENTS=(--sdk "$MACOS_SDK_PATH"
+  -Xlinker -platform_version -Xlinker macos
+  -Xlinker "$MIN_SYSTEM_VERSION" -Xlinker "$MACOS_SDK_VERSION")
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
@@ -17,8 +24,8 @@ INFO_PLIST="$APP_CONTENTS/Info.plist"
 cd "$ROOT_DIR"
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
-swift build
-BUILD_BINARY="$(swift build --show-bin-path)/$APP_NAME"
+swift build "${BUILD_ARGUMENTS[@]}"
+BUILD_BINARY="$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)/$APP_NAME"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS"

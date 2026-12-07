@@ -1,24 +1,11 @@
 import SwiftUI
 
-struct ProjectWorkspaceToolbarTitle: View {
+struct ProjectWorkspaceTitle: ViewModifier {
     @Bindable var store: TaskStore
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(projectTitle)
-                .font(.headline.weight(.semibold))
-                .lineLimit(1)
-
-            Text("·")
-                .foregroundStyle(.tertiary)
-
-            Text(statusText)
-                .font(.callout.weight(.medium))
-                .foregroundStyle(statusColor)
-        }
-        .frame(minHeight: 30)
-        .padding(.vertical, 3)
-        .modifier(WindowToolbarDragRegionModifier())
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(projectTitle)
     }
 
     private var projectTitle: String {
@@ -31,54 +18,7 @@ struct ProjectWorkspaceToolbarTitle: View {
             .first { !$0.isEmpty } ?? "未命名项目"
     }
 
-    private var statusText: String {
-        switch store.phase {
-        case .idle:
-            store.selectedStep == .generate ? "待生成" : "编辑分段"
-        case .splitting:
-            "拆分中"
-        case .generatingSegments:
-            "生成中"
-        case .awaitingConcat:
-            "待合成"
-        case .concatenating:
-            "合成中"
-        case .completed:
-            "已完成"
-        case .failed:
-            "失败"
-        case .cancelled:
-            "已取消"
-        }
-    }
 
-    private var statusColor: Color {
-        switch store.phase {
-        case .completed:
-            .green
-        case .failed:
-            .red
-        case .cancelled:
-            .orange
-        case .generatingSegments, .awaitingConcat, .concatenating:
-            .accentColor
-        case .idle, .splitting:
-            .secondary
-        }
-    }
-}
-
-private struct WindowToolbarDragRegionModifier: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(macOS 15.0, *) {
-            content
-                .gesture(WindowDragGesture())
-                .allowsWindowActivationEvents(true)
-        } else {
-            content
-        }
-    }
 }
 
 struct ProjectWorkspaceToolbarActions: View {
@@ -96,6 +36,7 @@ struct ProjectWorkspaceToolbarActions: View {
             }
 
             WorkspaceExportButton(store: store)
+                .padding(.trailing, 8)
         }
     }
 

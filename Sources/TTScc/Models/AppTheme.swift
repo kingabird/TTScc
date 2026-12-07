@@ -32,6 +32,8 @@ public enum AppAppearanceMode: String, CaseIterable, Codable, Identifiable {
     case light
     case dark
 
+    static let defaultsKey = "appearanceMode"
+
     public var id: String { rawValue }
 
     public var title: String {
@@ -41,30 +43,6 @@ public enum AppAppearanceMode: String, CaseIterable, Codable, Identifiable {
         case .dark: "深色"
         }
     }
-
-    public var preferredColorScheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
-        }
-    }
-
-    public func resolved(systemColorScheme: ColorScheme) -> ResolvedAppearance {
-        switch self {
-        case .system:
-            systemColorScheme == .dark ? .dark : .light
-        case .light:
-            .light
-        case .dark:
-            .dark
-        }
-    }
-}
-
-public enum ResolvedAppearance {
-    case light
-    case dark
 }
 
 public struct ThemePalette {
@@ -87,11 +65,9 @@ public struct ThemePalette {
 
     public static func palette(
         theme: AppTheme,
-        appearanceMode: AppAppearanceMode,
-        systemColorScheme: ColorScheme
+        colorScheme: ColorScheme
     ) -> ThemePalette {
-        let appearance = appearanceMode.resolved(systemColorScheme: systemColorScheme)
-        switch (theme, appearance) {
+        switch (theme, colorScheme) {
         case (.nativeTeal, .light):
             return .nativeTealLight
         case (.nativeTeal, .dark):
@@ -108,6 +84,8 @@ public struct ThemePalette {
             return .studioContrastLight
         case (.studioContrast, .dark):
             return .studioContrastDark
+        @unknown default:
+            return palette(theme: theme, colorScheme: .light)
         }
     }
 }
@@ -200,7 +178,7 @@ private extension ThemePalette {
         accent: Color(red: 1.00, green: 0.20, blue: 0.29),
         accentSoft: Color(red: 1.00, green: 0.20, blue: 0.29).opacity(0.14),
         textPrimary: Color(red: 0.16, green: 0.16, blue: 0.16),
-        textSecondary: Color(red: 0.42, green: 0.42, blue: 0.42),
+        textSecondary: Color(red: 0.30, green: 0.30, blue: 0.30),
         waveformBase: Color(red: 0.85, green: 0.58, blue: 0.58).opacity(0.42),
         waveformPlayed: Color(red: 1.00, green: 0.20, blue: 0.29),
         statusSuccess: Color(red: 0.24, green: 0.58, blue: 0.34),

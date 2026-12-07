@@ -1,10 +1,39 @@
+import AppKit
 import SwiftUI
+
+extension AppAppearanceMode {
+    var appKitAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+struct AppThemeModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    let theme: AppTheme
+    let appearanceMode: AppAppearanceMode
+    let setTheme: (AppTheme) -> Void
+    let setAppearanceMode: (AppAppearanceMode) -> Void
+
+    func body(content: Content) -> some View {
+        let palette = ThemePalette.palette(theme: theme, colorScheme: colorScheme)
+        content
+            .environment(\.themePalette, palette)
+            .environment(\.appTheme, theme)
+            .environment(\.appAppearanceMode, appearanceMode)
+            .environment(\.setAppTheme, setTheme)
+            .environment(\.setAppAppearanceMode, setAppearanceMode)
+            .tint(palette.accent)
+    }
+}
 
 private struct ThemePaletteKey: EnvironmentKey {
     static let defaultValue = ThemePalette.palette(
         theme: .nativeTeal,
-        appearanceMode: .system,
-        systemColorScheme: .light
+        colorScheme: .light
     )
 }
 

@@ -49,8 +49,7 @@ struct AppearanceSettingsView: View {
                         theme: theme,
                         previewPalette: ThemePalette.palette(
                             theme: theme,
-                            appearanceMode: appAppearanceMode,
-                            systemColorScheme: colorScheme
+                            colorScheme: colorScheme
                         ),
                         isSelected: theme == appTheme
                     ) {
@@ -109,6 +108,7 @@ private struct ThemePreviewCard: View {
                     HStack(spacing: 6) {
                         Text(theme.title)
                             .font(.callout.weight(.semibold))
+                            .foregroundStyle(previewPalette.textPrimary)
                         Spacer(minLength: 8)
                         if isSelected {
                             Image(systemName: "checkmark.circle.fill")

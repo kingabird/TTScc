@@ -11,23 +11,22 @@ struct GenerationParameterSidebarView: View {
     @State private var isVoiceCardHovered = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 8) {
-                    generationParameterHeader
-                    Divider()
-                }
-
-                voiceParameterSection
-                commonParameterSection
-                advancedParameterSection
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                generationParameterHeader
+                Divider()
             }
-            .padding(18)
-        }
-        .background(palette.sidebarBackground)
-        .navigationTitle("生成参数")
-        .onAppear {
-            store.refreshVoicePresets()
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    voiceParameterSection
+                    commonParameterSection
+                    advancedParameterSection
+                }
+                .padding(18)
+            }
         }
         .onDisappear {
             voicePlaybackController.stop()

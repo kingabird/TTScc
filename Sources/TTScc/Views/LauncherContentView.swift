@@ -2,12 +2,13 @@ import SwiftUI
 
 struct LauncherContentView: View {
     @Bindable var store: TaskStore
+    @State private var sidebarVisibility: NavigationSplitViewVisibility = .all
     @Binding var selectedSection: SidebarSection
     var didOpenProject: () -> Void
     @Environment(\.themePalette) private var palette
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $sidebarVisibility) {
             List(selection: $selectedSection) {
                 ForEach(SidebarSection.allCases, id: \.self) { section in
                     Label(section.title, systemImage: section.systemImage)
@@ -16,6 +17,7 @@ struct LauncherContentView: View {
             }
             .listStyle(.sidebar)
             .navigationTitle("TTScc")
+            .modifier(BorderlessSidebarToolbar(visibility: $sidebarVisibility))
         } detail: {
             Group {
                 switch selectedSection {
