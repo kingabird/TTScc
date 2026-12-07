@@ -156,6 +156,31 @@ def test_run_generation_rejects_unsupported_version_before_loading_files(version
         adapter.run_generation({"backend_version": version})
 
 
+@pytest.mark.parametrize("vector", [[], [0.1] * 7, [0.1] * 9, [True] * 8,
+                                    [float("nan")] * 8, [float("inf")] * 8,
+                                    [-0.1] * 8, [1.1] * 8, ["0"] * 8])
+def test_invalid_emotion_vector_fails_before_model_loading(tmp_path, monkeypatch, vector):
+    adapter = load_adapter_module()
+    calls = {}
+    install_fake_factory(monkeypatch, "indextts.infer_v2_5", calls)
+    batch_file = tmp_path / "batch.jsonl"
+    batch_file.write_text(json.dumps({"text": "测试", "voice": "/tmp/voice.wav",
+                                      "emotion_vector": vector}), encoding="utf-8")
+    with pytest.raises(ValueError, match="8 个"):
+        adapter.run_generation({"index_root": str(tmp_path), "model_dir": str(tmp_path),
+                                "batch_file": str(batch_file), "output_dir": str(tmp_path / "out")})
+    assert calls == {}
+
+
+def test_emotion_vector_accepts_zero_and_one(tmp_path):
+    adapter = load_adapter_module()
+    vector = [0, 0, 0, 0, 0, 0, 0, 1]
+    kwargs = adapter.inference_kwargs(
+        {"text": "测试", "voice": "/tmp/voice.wav", "emotion_vector": json.dumps(vector)},
+        tmp_path / "out.wav", {})
+    assert kwargs["emo_vector"] == vector
+
+
 def test_constructor_enables_qwen_only_for_emotion_text(tmp_path):
     adapter = load_adapter_module()
     assert adapter.constructor_kwargs(tmp_path, None, True)["use_qwen_emo"] is True

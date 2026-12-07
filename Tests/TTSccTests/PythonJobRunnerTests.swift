@@ -301,6 +301,22 @@ final class PythonJobRunnerTests: XCTestCase {
         XCTAssertEqual(payload["model_dir"] as? String, "/tmp/checkpoints_25")
     }
 
+    func testSavedDeviceSettingsMigrateCUDAAndPreserveSupportedChoices() throws {
+        for (saved, expected) in [("cuda", "auto"), ("auto", "auto"), ("mps", "mps"), ("cpu", "cpu")] {
+            let data = try JSONSerialization.data(withJSONObject: ["device": saved])
+            let settings = try JSONDecoder().decode(GenerationSettings.self, from: data)
+            XCTAssertEqual(settings.device, expected)
+            let payload = PythonJobPayload.make(
+                segments: [Segment(text: "测试。")],
+                splitSettings: SplitSettings(),
+                generationSettings: settings,
+                backendSettings: BackendSettings(indexTTSRootPath: "/tmp/index-tts"),
+                workDirectory: URL(fileURLWithPath: "/tmp/ttscc-job", isDirectory: true)
+            )
+            XCTAssertEqual(payload["device"] as? String, expected == "auto" ? nil : expected)
+        }
+    }
+
     func testDefaultGenerationSettingsUseExplicitDefaultsAndAutomaticDevice() {
         let settings = GenerationSettings()
 

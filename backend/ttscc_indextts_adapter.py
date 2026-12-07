@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -70,10 +71,11 @@ def inference_kwargs(row: dict, output_path: Path, generation: dict) -> dict:
         emotion_vector = row["emotion_vector"]
         if isinstance(emotion_vector, str):
             emotion_vector = json.loads(emotion_vector)
-        if not isinstance(emotion_vector, list) or not all(
-            isinstance(value, (int, float)) for value in emotion_vector
+        if not isinstance(emotion_vector, list) or len(emotion_vector) != 8 or not all(
+            type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 1
+            for value in emotion_vector
         ):
-            raise ValueError("Emotion vector must be a JSON array of numbers")
+            raise ValueError("情绪向量必须是包含 8 个 0～1 有限数值的 JSON 数组")
         kwargs["emo_vector"] = emotion_vector
 
     if emotion_sources and row.get("emotion_weight") is not None:
@@ -117,6 +119,12 @@ def run_generation(payload: dict) -> list[Path]:
     generation = payload.get("generation") or {}
     rows = _load_batch_rows(batch_file)
     output_dir.mkdir(parents=True, exist_ok=True)
+    # Validate all rows before loading the expensive model.
+    prepared_rows = [
+        (output_dir / f"segment-{index:04d}.wav",
+         inference_kwargs(row, output_dir / f"segment-{index:04d}.wav", generation))
+        for index, row in enumerate(rows, start=1)
+    ]
 
     index_root_string = str(index_root)
     if index_root_string not in sys.path:
@@ -133,9 +141,8 @@ def run_generation(payload: dict) -> list[Path]:
     )
 
     outputs = []
-    for index, row in enumerate(rows, start=1):
-        output_path = output_dir / f"segment-{index:04d}.wav"
-        tts.infer(**inference_kwargs(row, output_path, generation))
+    for output_path, kwargs in prepared_rows:
+        tts.infer(**kwargs)
         if not output_path.is_file() or output_path.stat().st_size <= 44:
             raise RuntimeError(f"IndexTTS did not create audio: {output_path}")
         outputs.append(output_path)

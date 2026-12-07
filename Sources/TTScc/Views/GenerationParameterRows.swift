@@ -13,13 +13,13 @@ struct AdvancedGenerationSettingsView: View {
 
                 Picker("运算设备", selection: $settings.device) {
                     Text("自动").tag("auto")
-                    Text("MPS").tag("mps")
+                    Text("GPU").tag("mps")
                     Text("CPU").tag("cpu")
-                    Text("CUDA").tag("cuda")
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                parameterNote("GPU 使用 Apple MPS，默认自动。")
             }
 
             BoundedIntParameterRow(
@@ -28,22 +28,29 @@ struct AdvancedGenerationSettingsView: View {
                 range: 1...10,
                 step: 1
             )
+            parameterNote("候选越多，耗时和内存占用越高。")
             BoundedDoubleParameterRow(
                 title: "Length penalty",
                 value: $settings.lengthPenalty,
-                range: 0.1...5.0,
+                range: -2.0...2.0,
                 step: 0.1,
                 fractionDigits: 1
             )
+            parameterNote("多候选时：正值偏长，负值偏短。")
             BoundedIntParameterRow(
                 title: "Max mel tokens",
                 value: $settings.maxMelTokens,
-                range: 100...3000,
-                step: 50
+                range: 50...1815,
+                step: 5
             )
+            parameterNote("语音生成长度上限，过小可能截断。")
+            parameterNote("情绪来源三选一，留空沿用原音色。")
             optionalStringRow("Emotion audio", value: $settings.emotionAudio)
+            parameterNote("填写情绪参考音频的完整路径。")
             optionalStringRow("Emotion text", value: $settings.emotionText)
+            parameterNote("描述情绪，如“平静、温柔”。")
             optionalStringRow("Emotion vector", value: $settings.emotionVector)
+            parameterNote("8 个 0～1 数值，悬停查看顺序。", detail: "JSON 数组，例如 [0,0,0,0,0,0,0,0.5]。依次为高兴、愤怒、悲伤、恐惧、反感、低落、惊讶、自然。")
             BoundedDoubleParameterRow(
                 title: "Emotion weight",
                 value: $settings.emotionWeight,
@@ -51,7 +58,17 @@ struct AdvancedGenerationSettingsView: View {
                 step: 0.05,
                 fractionDigits: 2
             )
+            parameterNote("情绪引导强度，仅填情绪来源时生效。")
         }
+    }
+
+    private func parameterNote(_ text: String, detail: String? = nil) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(detail ?? text)
     }
 
     private func optionalStringRow(_ title: String, value: Binding<String?>) -> some View {

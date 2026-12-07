@@ -50,6 +50,9 @@ public struct GenerationSettings: Codable, Equatable {
         outputPath = try container.decodeIfPresent(String.self, forKey: .outputPath) ?? defaults.outputPath
         modelDirectory = try container.decodeIfPresent(String.self, forKey: .modelDirectory) ?? defaults.modelDirectory
         device = try container.decodeIfPresent(String.self, forKey: .device) ?? defaults.device
+        if device == "cuda" {
+            device = defaults.device
+        }
         temperature = try container.decodeIfPresent(Double.self, forKey: .temperature) ?? defaults.temperature
         topP = try container.decodeIfPresent(Double.self, forKey: .topP) ?? defaults.topP
         topK = try container.decodeIfPresent(Int.self, forKey: .topK) ?? defaults.topK
