@@ -2,18 +2,19 @@ import XCTest
 @testable import TTScc
 
 final class AppPathsTests: XCTestCase {
-    func testBackendScriptPathExistsInCurrentCheckout() {
-        XCTAssertTrue(
-            FileManager.default.fileExists(atPath: AppPaths.backendScript.path),
-            "Expected backend script to exist at \(AppPaths.backendScript.path)"
-        )
+    func testBackendScriptsAreLoadedFromResourceBundle() {
+        let script = AppPaths.resolveBackendScript(environment: [:])
+        XCTAssertTrue(script.path.contains(".bundle/"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: script.path))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: script.deletingLastPathComponent().appendingPathComponent("ttscc_indextts_adapter.py").path
+        ))
     }
 
-    func testBackendAdapterScriptPathExistsBesideBackendScript() {
-        XCTAssertEqual(
-            AppPaths.backendAdapterScript.deletingLastPathComponent(),
-            AppPaths.backendScript.deletingLastPathComponent()
-        )
-        XCTAssertTrue(FileManager.default.fileExists(atPath: AppPaths.backendAdapterScript.path))
+    func testExplicitBackendOverrideIsPreserved() {
+        let script = AppPaths.resolveBackendScript(environment: ["TTSCC_BACKEND_SCRIPT": "/tmp/custom backend.py"])
+        XCTAssertEqual(script.path, "/tmp/custom backend.py")
+        XCTAssertEqual(AppPaths.resolveBackendScript(environment: ["TTSCC_BACKEND_SCRIPT": ""]),
+                       AppPaths.resolveBackendScript(environment: [:]))
     }
 }

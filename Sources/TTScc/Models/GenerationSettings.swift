@@ -9,7 +9,7 @@ public struct SplitSettings: Codable, Equatable {
 public struct GenerationSettings: Codable, Equatable {
     public var voicePath: String = ""
     public var outputPath: String = ""
-    public var modelDirectory: String = AppPaths.defaultModelDirectory.path
+    public var modelDirectory: String = ""
     public var device: String = "auto"
     public var temperature: Double = 1.0
     public var topP: Double = 0.8

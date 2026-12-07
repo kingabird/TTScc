@@ -127,7 +127,7 @@ struct BackendSettingsView: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(title)
                 .frame(width: 120, alignment: .leading)
-            Text(value)
+            Text(value.isEmpty ? "请先选择 IndexTTS 2.5 目录" : value)
                 .font(.callout.monospaced())
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

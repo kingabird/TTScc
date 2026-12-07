@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -10,8 +11,6 @@ import wave
 from pathlib import Path
 
 
-DEFAULT_PYTHON = Path("/path/to/index-tts-2.5/.venv/bin/python")
-DEFAULT_INDEX_ROOT = Path("/path/to/index-tts-2.5")
 ADAPTER_PATH = Path(__file__).resolve().with_name("ttscc_indextts_adapter.py")
 GENERATED_RE = re.compile(r"^Generated:\s+(.+)$")
 
@@ -34,30 +33,111 @@ def write_jsonl(path, rows):
 def index_command(args, payload):
     if args.index_command:
         return [args.index_command]
-    python_path = Path(payload.get("python") or DEFAULT_PYTHON)
+    python_path = Path(payload.get("python") or sys.executable)
     return [str(python_path), str(ADAPTER_PATH)]
 
 
-def run_and_stream(command, cwd):
-    process = subprocess.Popen(
-        command,
-        cwd=str(cwd) if cwd else None,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env={**os.environ, "PYTHONUNBUFFERED": "1"},
-    )
-    assert process.stdout is not None
-    for line in process.stdout:
-        raw_line = line.rstrip("\n")
-        emit({"type": "log", "message": raw_line})
-        yield raw_line
+class JobCancelled(BaseException):
+    """Cancellation is control flow, not a failed generation."""
 
-    return_code = process.wait()
-    if return_code != 0:
-        raise RuntimeError(f"IndexTTS command failed with exit code {return_code}")
+
+class Cancellation:
+    def __init__(self):
+        self.requested = False
+        self.starting_process = False
+        self.cleaning_up = False
+
+    def __enter__(self):
+        self.requested = False
+        self.previous_handlers = {
+            sig: signal.signal(sig, self.handle_signal)
+            for sig in (signal.SIGTERM, signal.SIGINT)
+        }
+        return self
+
+    def __exit__(self, *_):
+        for sig, handler in self.previous_handlers.items():
+            signal.signal(sig, handler)
+
+    def handle_signal(self, _signum, _frame):
+        self.requested = True
+        # Do not interrupt Popen before it returns the process handle, or cleanup
+        # before it has reaped the model. Both would leak a child on repeated cancel.
+        if not self.starting_process and not self.cleaning_up:
+            raise JobCancelled()
+
+    def check(self):
+        if self.requested:
+            raise JobCancelled()
+
+
+_cancellation = Cancellation()
+
+
+def stop_process_group(process, grace_seconds=2.0):
+    """Only signal the private session created for this job, including workers."""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        process.wait()
+        return
+    try:
+        process.wait(timeout=grace_seconds)
+    except subprocess.TimeoutExpired:
+        pass
+
+    # The group may still contain workers even after its leader exits.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # Darwin can report EPERM for a group containing only exited processes.
+        # Never suppress it while our direct child is still alive.
+        if process.poll() is None:
+            raise
+    process.wait()
+
+
+def run_and_stream(command, cwd):
+    process = None
+    try:
+        _cancellation.check()
+        _cancellation.starting_process = True
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=str(cwd) if cwd else None,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                start_new_session=True,
+            )
+        finally:
+            _cancellation.starting_process = False
+        _cancellation.check()
+        assert process.stdout is not None
+        for line in process.stdout:
+            raw_line = line.rstrip("\n")
+            emit({"type": "log", "message": raw_line})
+            yield raw_line
+
+        return_code = process.wait()
+        if return_code != 0:
+            raise RuntimeError(f"IndexTTS command failed with exit code {return_code}")
+    finally:
+        if process is not None:
+            _cancellation.cleaning_up = True
+            try:
+                stop_process_group(process)
+                if process.stdout is not None:
+                    process.stdout.close()
+            finally:
+                _cancellation.cleaning_up = False
+    _cancellation.check()
 
 
 def segment_text(segment):
@@ -143,7 +223,7 @@ def run_generate_segments(args, payload, emit_completion=True):
     write_jsonl(batch_file, batch_rows_for(payload, segments))
     adapter_payload = {
         "backend_version": "2.5",
-        "index_root": str(Path(payload.get("index_root") or DEFAULT_INDEX_ROOT)),
+        "index_root": str(Path(payload.get("index_root") or Path.cwd())),
         "model_dir": str(model_dir),
         "batch_file": str(batch_file),
         "output_dir": str(segments_dir),
@@ -261,7 +341,7 @@ def concatenate_wav_segments(rows, output_path):
                         bytes(silence_frames * params.nchannels * params.sampwidth)
                     )
         os.replace(temporary_path, output_path)
-    except Exception:
+    except BaseException:
         temporary_path.unlink(missing_ok=True)
         raise
 
@@ -272,11 +352,14 @@ def main(argv=None):
     parser.add_argument("--index-command")
     args = parser.parse_args(argv)
 
-    try:
-        run_job(args)
-    except Exception as exc:
-        emit({"type": "job_failed", "message": str(exc)})
-        return 1
+    with _cancellation:
+        try:
+            run_job(args)
+        except JobCancelled:
+            return 130
+        except Exception as exc:
+            emit({"type": "job_failed", "message": str(exc)})
+            return 1
     return 0
 
 

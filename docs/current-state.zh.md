@@ -47,6 +47,9 @@
 
 ## 架构摘要
 
+- 两个 Python 后端脚本由 SwiftPM 资源 target 管理，App 打包时复制对应资源 bundle；运行时从资源包定位，不再依赖源码目录。显式 `TTSCC_BACKEND_SCRIPT` 环境变量仍可覆盖调试脚本。
+- 新安装不预填后端目录，需在后端设置中选择 IndexTTS 2.5；已有保存配置继续使用。
+- 取消任务时，Python 后端回收该任务独立进程组，先发送 SIGTERM，等待最多 2 秒后强制结束残留进程；不会向应用所在进程组发信号。合成取消会清理临时 WAV 并保留原输出。
 - 构建脚本显式使用当前 Xcode macOS SDK，并向链接器分别传入最低系统版本与实际 SDK 版本，避免可执行文件把 SDK 误记为部署目标而触发旧版窗口外观；最低运行版本仍为 macOS 14。
 
 - 应用图标使用纯色青绿底板、白色文稿和薄荷绿声波。矢量源图为 `Resources/AppIcon.svg`，预览为 `Resources/AppIcon.png`。多尺寸 `Resources/TTScc.icns` 由 `script/build_and_run.sh` 复制到 App Resources，并通过 `CFBundleIconFile` 注册。

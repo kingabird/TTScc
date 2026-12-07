@@ -26,12 +26,14 @@ cd "$ROOT_DIR"
 pkill -x "$APP_NAME" >/dev/null 2>&1 || true
 
 swift build "${BUILD_ARGUMENTS[@]}"
-BUILD_BINARY="$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)/$APP_NAME"
+BUILD_DIRECTORY="$(swift build "${BUILD_ARGUMENTS[@]}" --show-bin-path)"
+BUILD_BINARY="$BUILD_DIRECTORY/$APP_NAME"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BUILD_BINARY" "$APP_BINARY"
 cp "$ROOT_DIR/Resources/TTScc.icns" "$APP_RESOURCES/TTScc.icns"
+cp -R "$BUILD_DIRECTORY/TTScc_TTSccBackendResources.bundle" "$APP_RESOURCES/"
 chmod +x "$APP_BINARY"
 
 cat >"$INFO_PLIST" <<PLIST

@@ -77,11 +77,20 @@ public enum JobEventParser {
 
 public enum PythonJobRunnerError: LocalizedError, Equatable {
     case alreadyRunning
+    case backendNotConfigured
+    case missingBackendScript(String)
+    case pythonNotExecutable(String)
 
     public var errorDescription: String? {
         switch self {
         case .alreadyRunning:
             "A generation job is already running."
+        case .backendNotConfigured:
+            "请先在后端设置中选择 IndexTTS 2.5 目录。"
+        case let .missingBackendScript(path):
+            "缺少后端脚本，请重新安装 TTScc：\(path)"
+        case let .pythonNotExecutable(path):
+            "找不到可执行的 Python，请检查 IndexTTS 环境：\(path)"
         }
     }
 }
@@ -134,6 +143,7 @@ public final class PythonJobRunner: PythonJobRunning {
     }
 
     private let commandConfiguration: CommandConfiguration
+    private let validateSettings: (BackendSettings) throws -> Void
     private let stateLock = NSLock()
     private var activeProcess: Process?
     private var activeJobID: UUID?
@@ -143,10 +153,24 @@ public final class PythonJobRunner: PythonJobRunning {
 
     public init() {
         self.commandConfiguration = CommandConfiguration()
+        self.validateSettings = { settings in
+            guard settings.indexTTSRootPath.hasPrefix("/") else {
+                throw PythonJobRunnerError.backendNotConfigured
+            }
+            guard FileManager.default.isExecutableFile(atPath: settings.indexTTSPythonPath) else {
+                throw PythonJobRunnerError.pythonNotExecutable(settings.indexTTSPythonPath)
+            }
+            for script in [AppPaths.backendScript, AppPaths.backendAdapterScript] {
+                guard FileManager.default.fileExists(atPath: script.path) else {
+                    throw PythonJobRunnerError.missingBackendScript(script.path)
+                }
+            }
+        }
     }
 
     init(commandConfiguration: CommandConfiguration) {
         self.commandConfiguration = commandConfiguration
+        self.validateSettings = { _ in }
     }
 
     @discardableResult
@@ -165,6 +189,7 @@ public final class PythonJobRunner: PythonJobRunning {
         }
         stateLock.unlock()
 
+        try validateSettings(backendSettings)
         let workDirectory = suppliedWorkDirectory ?? AppPaths.applicationSupportDirectory
             .appendingPathComponent("Jobs", isDirectory: true)
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -200,6 +225,7 @@ public final class PythonJobRunner: PythonJobRunning {
         }
         stateLock.unlock()
 
+        try validateSettings(backendSettings)
         let workDirectory = suppliedWorkDirectory ?? outputURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
 

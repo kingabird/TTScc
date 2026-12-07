@@ -3,6 +3,17 @@ import XCTest
 @testable import TTScc
 
 final class TaskStoreTests: XCTestCase {
+    func testUnconfiguredBackendChecksDoNotResolveAgainstWorkingDirectory() {
+        let store = makeStore()
+        store.resetBackendSettingsToDefault()
+        let checks = store.backendSettingsChecks()
+        for id in ["root", "python", "model", "config", "module"] {
+            XCTAssertEqual(checks.first { $0.id == id }?.isPassing, false)
+        }
+        XCTAssertEqual(checks.first { $0.id == "backend-script" }?.isPassing, true)
+        XCTAssertEqual(checks.first { $0.id == "adapter-script" }?.isPassing, true)
+    }
+
     func testSplittingNewTextClearsPreviousGenerationResult() {
         let store = makeStore(runner: FakePythonJobRunner())
         store.sourceText = "第一段。"

@@ -10,7 +10,14 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "TTScc",
+            dependencies: ["TTSccBackendResources"],
             path: "Sources/TTScc"
+        ),
+        .target(
+            name: "TTSccBackendResources",
+            path: "backend",
+            sources: ["BackendResources.swift"],
+            resources: [.copy("ttscc_backend.py"), .copy("ttscc_indextts_adapter.py")]
         ),
         .testTarget(
             name: "TTSccTests",

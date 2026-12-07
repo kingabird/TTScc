@@ -2,6 +2,19 @@ import XCTest
 @testable import TTScc
 
 final class PythonJobRunnerTests: XCTestCase {
+    func testUnconfiguredBackendFailsBeforeCreatingJobFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let runner = PythonJobRunner()
+        XCTAssertThrowsError(try runner.start(
+            segments: [Segment(text: "测试")], splitSettings: SplitSettings(),
+            generationSettings: GenerationSettings(), backendSettings: .default,
+            workDirectory: directory, onEvent: { _ in }
+        )) { error in
+            XCTAssertEqual(error as? PythonJobRunnerError, .backendNotConfigured)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
     func testRunnerConvertsPlainProcessOutputToLogEvents() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)

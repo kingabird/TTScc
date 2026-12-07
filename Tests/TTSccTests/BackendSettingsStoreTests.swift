@@ -31,10 +31,11 @@ final class BackendSettingsStoreTests: XCTestCase {
         XCTAssertEqual(try store.load(), settings)
     }
 
-    func testDefaultsUseOnlyIndexTTS25() {
-        XCTAssertEqual(BackendSettings.default.indexTTSRootPath, "/path/to/index-tts-2.5")
-        XCTAssertEqual(BackendSettings.default.defaultModelDirectoryPath, "/path/to/index-tts-2.5/checkpoints_25")
-        XCTAssertEqual(GenerationSettings().modelDirectory, BackendSettings.default.defaultModelDirectoryPath)
+    func testNewInstallationHasNoMachineSpecificDefaults() {
+        XCTAssertEqual(BackendSettings.default.indexTTSRootPath, "")
+        XCTAssertEqual(BackendSettings.default.indexTTSPythonPath, "")
+        XCTAssertEqual(BackendSettings.default.defaultModelDirectoryPath, "")
+        XCTAssertEqual(GenerationSettings().modelDirectory, "")
     }
 
     func testLegacyFlatSettingsMigrateToIndexTTS25Defaults() throws {

@@ -426,7 +426,7 @@ def test_generation_rejects_unsupported_version_before_creating_job_files(tmp_pa
         backend.run_generate_segments(argparse.Namespace(index_command=None), {"backend_version": version})
 
 
-def test_default_generation_uses_index_tts_25_runtime(tmp_path, monkeypatch):
+def test_generation_uses_explicit_index_tts_25_runtime(tmp_path, monkeypatch):
     backend = load_backend_module()
     observed = {}
 
@@ -438,9 +438,94 @@ def test_default_generation_uses_index_tts_25_runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(backend, "run_and_stream", capture_command)
     backend.run_generate_segments(argparse.Namespace(index_command=None), {
         "work_dir": str(tmp_path), "model_dir": "/custom/models25",
+        "python": "/custom/python", "index_root": "/custom/index-tts",
         "voice": "/tmp/voice.wav", "segments": ["你好。"],
     })
-    assert observed["command"][0] == "/path/to/index-tts-2.5/.venv/bin/python"
+    assert observed["command"][0] == "/custom/python"
     assert observed["payload"]["backend_version"] == "2.5"
-    assert observed["payload"]["index_root"] == "/path/to/index-tts-2.5"
+    assert observed["payload"]["index_root"] == "/custom/index-tts"
     assert observed["payload"]["model_dir"] == "/custom/models25"
+
+
+def test_index_command_uses_current_interpreter_when_not_supplied():
+    backend = load_backend_module()
+    assert backend.index_command(argparse.Namespace(index_command=None), {})[0] == sys.executable
+
+
+@pytest.mark.parametrize("cancel_signal", ["SIGTERM", "SIGINT"])
+@pytest.mark.parametrize("ignores_term", [False, True])
+def test_cancellation_stops_child_and_grandchild(tmp_path, cancel_signal, ignores_term):
+    import signal
+    import time
+
+    helper = tmp_path / "fake_index.py"
+    # The worker never writes stdout: cancellation must also interrupt a silent model.
+    worker = """import os, pathlib, signal, time
+if IGNORES_TERM:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+pathlib.Path(PID_PATH).write_text(str(os.getpid()))
+while True:
+    pathlib.Path(HEARTBEAT_PATH).write_text(str(time.monotonic_ns()))
+    time.sleep(0.03)
+""".replace("IGNORES_TERM", repr(ignores_term)).replace("PID_PATH", repr(str(tmp_path / "grandchild.pid"))).replace("HEARTBEAT_PATH", repr(str(tmp_path / "heartbeat")))
+    helper.write_text(
+        "#!" + sys.executable + "\nimport os, pathlib, subprocess, sys, signal, time\n"
+        + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignores_term else "")
+        + "pathlib.Path(" + repr(str(tmp_path / "child.pid")) + ").write_text(str(os.getpid()))\n"
+        + "subprocess.Popen([sys.executable, '-c', " + repr(worker) + "])\n"
+        + "time.sleep(60)\n"
+    )
+    helper.chmod(0o755)
+    payload = tmp_path / "payload.json"
+    payload.write_text(json.dumps({
+        "operation": "generate_segments", "segments": ["test"], "voice": "fake.wav",
+        "work_dir": str(tmp_path / "job"), "model_dir": str(tmp_path / "models"),
+        "index_root": str(tmp_path),
+    }))
+    backend = Path(__file__).resolve().parents[1] / "backend" / "ttscc_backend.py"
+    process = subprocess.Popen([sys.executable, str(backend), "--payload", str(payload),
+                                "--index-command", str(helper)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 5
+        while not (tmp_path / "heartbeat").exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert (tmp_path / "heartbeat").exists(), "worker failed to start"
+        process.send_signal(getattr(signal, cancel_signal))
+        if ignores_term:
+            time.sleep(0.05)
+            process.send_signal(getattr(signal, cancel_signal))
+        stdout, stderr = process.communicate(timeout=8)
+        assert process.returncode == 130, (stdout, stderr)
+        assert b'job_failed' not in stdout
+        assert b'Traceback' not in stderr
+        # Waiting for communicate also verifies that descendants released the inherited pipe.
+        before = (tmp_path / "heartbeat").read_text()
+        time.sleep(0.12)
+        assert (tmp_path / "heartbeat").read_text() == before
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=3)
+        for name in ("grandchild.pid", "child.pid"):
+            if (tmp_path / name).exists():
+                try:
+                    os.kill(int((tmp_path / name).read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+
+def test_cancelled_concatenation_preserves_output_and_removes_temporary_file(tmp_path, monkeypatch):
+    backend = load_backend_module()
+    source = tmp_path / "source.wav"
+    output = tmp_path / "output.wav"
+    write_pcm_wav(source, b"\x01\x00")
+    output.write_bytes(b"original output")
+
+    def cancel_read(*_):
+        raise backend.JobCancelled()
+
+    monkeypatch.setattr(wave.Wave_read, "readframes", cancel_read)
+    with pytest.raises(backend.JobCancelled):
+        backend.concatenate_wav_segments([{"audio": str(source)}], output)
+    assert output.read_bytes() == b"original output"
+    assert list(tmp_path.glob("*.tmp")) == []

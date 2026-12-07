@@ -1,26 +1,16 @@
 import Foundation
+import TTSccBackendResources
 
 enum AppPaths {
-    static let defaultIndexTTSRoot = URL(fileURLWithPath: "/path/to/index-tts-2.5", isDirectory: true)
-    static let defaultModelDirectory = defaultIndexTTSRoot.appendingPathComponent("checkpoints_25", isDirectory: true)
     static var backendScript: URL {
-        if let override = ProcessInfo.processInfo.environment["TTSCC_BACKEND_SCRIPT"], !override.isEmpty {
+        resolveBackendScript(environment: ProcessInfo.processInfo.environment)
+    }
+
+    static func resolveBackendScript(environment: [String: String]) -> URL {
+        if let override = environment["TTSCC_BACKEND_SCRIPT"], !override.isEmpty {
             return URL(fileURLWithPath: override)
         }
-
-        let fallback = URL(fileURLWithPath: "/path/to/TTScc/backend/ttscc_backend.py")
-        let searchRoots = [
-            FileManager.default.currentDirectoryPath,
-            Bundle.main.bundleURL.path
-        ]
-
-        for root in searchRoots {
-            if let script = findBackendScript(startingAt: URL(fileURLWithPath: root)) {
-                return script
-            }
-        }
-
-        return fallback
+        return BackendResources.directoryURL.appendingPathComponent("ttscc_backend.py")
     }
 
     static var backendAdapterScript: URL {
@@ -59,27 +49,5 @@ enum AppPaths {
     static func projectAudioDirectory(projectID: UUID, root: URL = projectStorageDirectory) -> URL {
         projectDirectory(projectID: projectID, root: root)
             .appendingPathComponent("audio", isDirectory: true)
-    }
-
-    private static func findBackendScript(startingAt startURL: URL) -> URL? {
-        var current = startURL.standardizedFileURL
-        let fileManager = FileManager.default
-
-        for _ in 0..<8 {
-            let candidate = current
-                .appendingPathComponent("backend", isDirectory: true)
-                .appendingPathComponent("ttscc_backend.py")
-            if fileManager.fileExists(atPath: candidate.path) {
-                return candidate
-            }
-
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path {
-                return nil
-            }
-            current = parent
-        }
-
-        return nil
     }
 }

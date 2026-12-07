@@ -14,7 +14,8 @@ public struct BackendSettings: Codable, Equatable {
     }
 
     public var indexTTSPythonPath: String {
-        indexTTSRootURL
+        guard !indexTTSRootPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        return indexTTSRootURL
             .appendingPathComponent(".venv", isDirectory: true)
             .appendingPathComponent("bin", isDirectory: true)
             .appendingPathComponent("python")
@@ -26,7 +27,8 @@ public struct BackendSettings: Codable, Equatable {
     }
 
     public var derivedModelDirectoryPath: String {
-        indexTTSRootURL
+        guard !indexTTSRootPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+        return indexTTSRootURL
             .appendingPathComponent("checkpoints_25", isDirectory: true)
             .path
     }
@@ -38,7 +40,7 @@ public struct BackendSettings: Codable, Equatable {
 
     public var expectedConfigFilename: String { "config.yaml" }
 
-    public static let `default` = BackendSettings(indexTTSRootPath: AppPaths.defaultIndexTTSRoot.path)
+    public static let `default` = BackendSettings(indexTTSRootPath: "")
 
     private struct RuntimeSettings: Codable {
         var rootPath: String

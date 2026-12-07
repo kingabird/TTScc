@@ -147,7 +147,7 @@ public final class TaskStore {
     public func updateBackendIndexTTSRootPath(_ path: String) {
         let normalizedPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         let oldDerivedModelDirectory = backendSettings.derivedModelDirectoryPath
-        backendSettings.indexTTSRootPath = normalizedPath.isEmpty ? AppPaths.defaultIndexTTSRoot.path : normalizedPath
+        backendSettings.indexTTSRootPath = normalizedPath
         if backendSettings.modelDirectoryPath == oldDerivedModelDirectory {
             backendSettings.modelDirectoryPath = nil
         }
@@ -187,11 +187,11 @@ public final class TaskStore {
         let modelDirectoryPath = backendSettings.defaultModelDirectoryPath
         let backendScriptPath = AppPaths.backendScript.path
         let adapterScriptPath = AppPaths.backendAdapterScript.path
-        let configPath = URL(fileURLWithPath: modelDirectoryPath, isDirectory: true)
+        let configPath = modelDirectoryPath.isEmpty ? "" : URL(fileURLWithPath: modelDirectoryPath, isDirectory: true)
             .appendingPathComponent(backendSettings.expectedConfigFilename)
             .path
         let moduleFilename = "infer_v2_5.py"
-        let modulePath = URL(fileURLWithPath: rootPath, isDirectory: true)
+        let modulePath = rootPath.isEmpty ? "" : URL(fileURLWithPath: rootPath, isDirectory: true)
             .appendingPathComponent("indextts", isDirectory: true)
             .appendingPathComponent(moduleFilename)
             .path
@@ -200,32 +200,32 @@ public final class TaskStore {
             BackendSettingsCheck(
                 id: "root",
                 title: "IndexTTS 目录",
-                detail: rootPath,
-                isPassing: fileManager.fileExists(atPath: rootPath)
+                detail: rootPath.isEmpty ? "请先选择 IndexTTS 2.5 目录" : rootPath,
+                isPassing: !rootPath.isEmpty && fileManager.fileExists(atPath: rootPath)
             ),
             BackendSettingsCheck(
                 id: "python",
                 title: "Python",
-                detail: pythonPath,
-                isPassing: fileManager.isExecutableFile(atPath: pythonPath)
+                detail: pythonPath.isEmpty ? "请先选择 IndexTTS 2.5 目录" : pythonPath,
+                isPassing: !pythonPath.isEmpty && fileManager.isExecutableFile(atPath: pythonPath)
             ),
             BackendSettingsCheck(
                 id: "model",
                 title: "默认模型目录",
-                detail: modelDirectoryPath,
-                isPassing: fileManager.fileExists(atPath: modelDirectoryPath)
+                detail: modelDirectoryPath.isEmpty ? "请先选择 IndexTTS 2.5 目录" : modelDirectoryPath,
+                isPassing: !modelDirectoryPath.isEmpty && fileManager.fileExists(atPath: modelDirectoryPath)
             ),
             BackendSettingsCheck(
                 id: "config",
                 title: "模型配置",
-                detail: configPath,
-                isPassing: fileManager.fileExists(atPath: configPath)
+                detail: configPath.isEmpty ? "请先选择 IndexTTS 2.5 目录" : configPath,
+                isPassing: !configPath.isEmpty && fileManager.fileExists(atPath: configPath)
             ),
             BackendSettingsCheck(
                 id: "module",
                 title: "IndexTTS 2.5 模块",
-                detail: modulePath,
-                isPassing: fileManager.fileExists(atPath: modulePath)
+                detail: modulePath.isEmpty ? "请先选择 IndexTTS 2.5 目录" : modulePath,
+                isPassing: !modulePath.isEmpty && fileManager.fileExists(atPath: modulePath)
             ),
             BackendSettingsCheck(
                 id: "adapter-script",
