@@ -28,7 +28,7 @@ struct ContentView: View {
                 if store.hasCurrentProjectContent {
                     rootContentMode = .workspace
                 } else if navigation.request == nil && !openLastProjectIfAvailable() {
-                    selectedSection = .backendSettings
+                    selectedSection = store.backendSettings.isConfigured ? .importText : .backendSettings
                 }
                 if store.selectedStep == .generate && !hasGeneratableSegments {
                     store.selectedStep = .edit

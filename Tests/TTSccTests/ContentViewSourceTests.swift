@@ -77,12 +77,12 @@ final class ContentViewSourceTests: XCTestCase {
         )
     }
 
-    func testEmptyStartupDefaultsToBackendSettingsLauncherSection() throws {
+    func testEmptyStartupSelectsLauncherSectionBasedOnBackendConfiguration() throws {
         let source = try contentViewSource()
 
         XCTAssertTrue(
-            source.contains("selectedSection = .backendSettings"),
-            "When there is no project to restore, the launcher should start on backend settings."
+            source.contains("selectedSection = store.backendSettings.isConfigured ? .importText : .backendSettings"),
+            "Without a project, configured users should start importing; new users should configure the backend."
         )
     }
 

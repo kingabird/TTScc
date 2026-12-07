@@ -4,6 +4,10 @@ public struct BackendSettings: Codable, Equatable {
     public var indexTTSRootPath: String
     public var modelDirectoryPath: String?
 
+    public var isConfigured: Bool {
+        !indexTTSRootPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public init(indexTTSRootPath: String, modelDirectoryPath: String? = nil) {
         self.indexTTSRootPath = indexTTSRootPath
         self.modelDirectoryPath = modelDirectoryPath

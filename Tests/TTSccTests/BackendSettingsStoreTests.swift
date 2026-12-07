@@ -2,6 +2,16 @@ import XCTest
 @testable import TTScc
 
 final class BackendSettingsStoreTests: XCTestCase {
+    func testConfigurationRequiresSavedRuntimeDirectoryWithoutCheckingMountedFiles() throws {
+        for path in ["", "  \n\t"] {
+            XCTAssertFalse(BackendSettings(indexTTSRootPath: path, modelDirectoryPath: "/tmp/models").isConfigured)
+        }
+        let settings = BackendSettings(indexTTSRootPath: "/Volumes/Offline/index-tts")
+        let store = BackendSettingsStore(fileURL: temporarySettingsURL())
+        try store.save(settings)
+        XCTAssertTrue(try store.load().isConfigured)
+    }
+
     func testBackendSettingsDerivesStandardLocalPathsFromIndexRoot() {
         let settings = BackendSettings(indexTTSRootPath: "/tmp/index-tts")
 
